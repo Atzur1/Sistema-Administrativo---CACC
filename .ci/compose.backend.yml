@@ -1,0 +1,16 @@
+services:
+  backend:
+    image: ${BACKEND_IMAGE:?Backend image is required}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:?Backend port is required}:8080"
+    env_file:
+      - ${CACC_SERVER_ENV_FILE:?Server environment file is required}
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ASPNETCORE_URLS: "http://+:8080"
+      DatabaseMigrations__Enabled: "false"
+      DatabaseMigrations__SoloMigrar: "false"
+      Seguridad__PermitirHttpSinTls: "false"
+      ForwardedHeaders__Enabled: "true"

@@ -1,0 +1,192 @@
+# Contracts for runners and variables: docs/CI-CD-ApiGestion.md.
+# These tags must be created by the GitLab administrator; none existed on 2026-11-05.
+include:
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/Container-Scanning.gitlab-ci.yml
+
+stages: [build, test, package, security, deploy, smoke]
+
+workflow:
+  rules:
+    - if: '$CI_COMMIT_TAG'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH && ($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "web")'
+
+default:
+  tags: ['$CACC_CI_RUNNER_TAG']
+  interruptible: true
+  timeout: 30 minutes
+
+variables:
+  CACC_CI_RUNNER_TAG: cacc-ci
+  CACC_IMAGE_RUNNER_TAG: cacc-image
+  CACC_DEPLOY_RUNNER_TAG: cacc-deploy
+  CACC_DEPLOY_ENABLED: 'false'
+  CACC_DEPLOY_ENVIRONMENT: staging
+  CACC_BACKEND_PORT: '18080'
+  NUGET_PACKAGES: '$CI_PROJECT_DIR/.nuget/packages'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  AST_ENABLE_MR_PIPELINES: 'true'
+
+.dotnet:
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  cache:
+    key: 'dotnet-$CI_PROJECT_ID'
+    paths: [.nuget/packages/]
+
+build_backend:
+  extends: .dotnet
+  stage: build
+  script:
+    - dotnet --version
+    - dotnet restore ApiGestion.Tests/ApiGestion.Tests.csproj
+    - dotnet build ApiGestion.Tests/ApiGestion.Tests.csproj -c Release --no-restore /p:UseAppHost=false
+    - dotnet publish ApiGestion/ApiGestion.csproj -c Release --no-build --no-restore /p:UseAppHost=false --output artifacts/publish
+  artifacts:
+    expire_in: 1 day
+    paths:
+      - artifacts/publish/
+      - ApiGestion/bin/Release/
+      - ApiGestion/obj/
+      - ApiGestion.Tests/bin/Release/
+      - ApiGestion.Tests/obj/
+      - DaoLibrary/bin/Release/
+      - DaoLibrary/obj/
+      - EntityLibrary/bin/Release/
+      - EntityLibrary/obj/
+      - ServiceLibrary/bin/Release/
+      - ServiceLibrary/obj/
+
+test_backend:
+  extends: .dotnet
+  stage: test
+  dependencies: [build_backend]
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends curl python3 fontconfig fonts-dejavu-core
+    - curl --fail --silent --show-error --location https://dot.net/v1/dotnet-install.sh --output /tmp/dotnet-install.sh
+    - bash /tmp/dotnet-install.sh --runtime dotnet --channel 9.0 --install-dir /usr/share/dotnet --skip-non-versioned-files
+    - bash /tmp/dotnet-install.sh --runtime aspnetcore --channel 9.0 --install-dir /usr/share/dotnet --skip-non-versioned-files
+  script:
+    # Restore packages if the advisory cache missed; this never compiles application code.
+    - dotnet restore ApiGestion.Tests/ApiGestion.Tests.csproj
+    - unset CACC_TEST_DB CACC_TEST_DB_DESCARTABLE
+    - echo 'SQL integration tests are deliberately skipped; no development/production database is supplied.'
+    - |
+      test_status=0
+      dotnet test ApiGestion.Tests/ApiGestion.Tests.csproj -c Release --no-build --no-restore --logger 'trx;LogFileName=backend.trx' --results-directory artifacts/test-results || test_status=$?
+      python3 .ci/trx_to_junit.py artifacts/test-results artifacts/test-results/backend.junit.xml
+      exit "$test_status"
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths: [artifacts/test-results/]
+    reports:
+      junit: artifacts/test-results/backend.junit.xml
+
+test_ci_scripts:
+  image: python:3.14-bookworm
+  stage: test
+  dependencies: []
+  script:
+    - for script in .ci/package.sh .ci/deploy.sh .ci/deploy-remote.sh; do bash -n "$script"; done
+    - python -m unittest discover -s .ci/tests -p 'test_*.py' -v
+
+code_quality:
+  extends: .dotnet
+  stage: test
+  dependencies: [build_backend]
+  script:
+    - dotnet restore ApiGestion/ApiGestion.csproj
+    - mkdir -p artifacts/code-quality
+    - set -o pipefail
+    - dotnet format analyzers ApiGestion/ApiGestion.csproj --verify-no-changes --no-restore --severity warn 2>&1 | tee artifacts/code-quality/analyzers.log
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths: [artifacts/code-quality/]
+
+package_backend:
+  image: docker:29.1.4-cli
+  stage: package
+  tags: ['$CACC_IMAGE_RUNNER_TAG']
+  dependencies: [build_backend]
+  services:
+    - name: docker:29.1.4-dind
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: /certs
+    DOCKER_TLS_VERIFY: '1'
+    DOCKER_CERT_PATH: /certs/client
+  before_script:
+    - apk add --no-cache bash
+  script:
+    - bash .ci/package.sh
+
+# Fail closed on analyzer execution errors. Findings remain inspectable reports;
+# vulnerability acceptance/policies must be configured separately by the administrator.
+.sast-analyzer:
+  stage: security
+  allow_failure: false
+
+semgrep-sast:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH'
+
+.secret-analyzer:
+  stage: security
+  allow_failure: false
+
+secret_detection:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH'
+
+container_scanning:
+  stage: security
+  allow_failure: false
+  variables:
+    CS_IMAGE: '$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA'
+    CS_DOCKERFILE_PATH: ApiGestion/Dockerfile
+    CS_REGISTRY_USER: '$CI_REGISTRY_USER'
+    CS_REGISTRY_PASSWORD: '$CI_REGISTRY_PASSWORD'
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH'
+
+.deployment:
+  tags: ['$CACC_DEPLOY_RUNNER_TAG']
+  interruptible: false
+  dependencies: []
+  rules:
+    - if: '$CACC_DEPLOY_ENABLED == "true" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "web")'
+
+deploy_backend:
+  extends: .deployment
+  image: alpine:3.22
+  stage: deploy
+  # No needs: all earlier stages, including every security job, must succeed.
+  when: manual
+  allow_failure: false
+  resource_group: 'cacc-api-$CACC_DEPLOY_ENVIRONMENT'
+  environment:
+    name: '$CACC_DEPLOY_ENVIRONMENT'
+    url: '$CACC_PUBLIC_URL'
+  before_script:
+    - apk add --no-cache bash openssh-client
+  script:
+    - bash .ci/deploy.sh
+
+smoke_backend:
+  extends: .deployment
+  image: python:3.14-bookworm
+  stage: smoke
+  needs:
+    - job: deploy_backend
+      artifacts: false
+  environment:
+    name: '$CACC_DEPLOY_ENVIRONMENT'
+    action: verify
+  script:
+    - python .ci/smoke.py

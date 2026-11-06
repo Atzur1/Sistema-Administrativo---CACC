@@ -40,3 +40,7 @@ Thumbs.db
 .env.docker
 .env.docker.*
 !.env.docker.example
+
+# Local CI verification evidence and pipeline artifacts.
+.ci-local-results/
+artifacts/
