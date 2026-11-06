@@ -14,6 +14,25 @@ Esta integración agrega solamente CI/CD sobre `cb96c2c7` mediante un checkout a
 
 **Compatibilidad de la base GitLab:** `ApiGestion/Program.cs` en `cb96c2c7` es anterior al endurecimiento de transporte e integración que existe en FramD. No implementa `HttpsObligatorioMiddleware`, la validación de `Integracion__ClienteDeportivo__Clave` ni la lectura de listas explícitas `ForwardedHeaders__KnownProxies/KnownNetworks`: al habilitar forwarded headers borra las listas de confianza. Esta integración no modifica esa API. El aislamiento loopback/firewall y un proxy TLS confiable son requisitos efectivos; los flags de seguridad adicionales enviados por Compose no incorporan funciones que la API base no tiene. La actualización del código de seguridad corresponde a un cambio de aplicación separado.
 
+### Avance de integración del 5 de noviembre de 2026
+
+Después de la inspección inicial, se persistieron estas **seis variables reales en GitLab**; ya no están pendientes de configuración:
+
+| Variable | Valor | Environment scope |
+|---|---|---|
+| `CACC_CI_RUNNER_TAG` | `cacc-ci` | `*` |
+| `CACC_IMAGE_RUNNER_TAG` | `cacc-image` | `*` |
+| `CACC_DEPLOY_RUNNER_TAG` | `cacc-deploy` | `*` |
+| `CACC_DEPLOY_ENVIRONMENT` | `staging` | `*` |
+| `CACC_DEPLOY_ENABLED` | `false` | `*` |
+| `CACC_BACKEND_PORT` | `18080` | `staging` |
+
+`CACC_DEPLOY_ENABLED` está protegida. Estos valores no son credenciales y no crean runners ni habilitan despliegues. El dato histórico de cero variables de la inspección inicial corresponde al estado anterior a esta configuración.
+
+En la preparación de esta actualización documental, el commit CI/CD `34d41c0477c05a0db3f37dbc5e01b27c646df975` existe **localmente** sobre la base GitLab y su subida todavía espera revisión y confirmación de `push -o ci.skip`. No se debe interpretar la preparación del commit como publicación remota ni ejecución de un pipeline.
+
+Continúan **cero runners registrados**; en el equipo inspeccionado no hay GitLab Runner instalado y el daemon Docker local no es accesible. Tampoco se informaron el servidor/usuario SSH ni la URL pública reales de despliegue: esas entradas, sus credenciales y el aprovisionamiento del destino siguen pendientes. El despliegue permanece deshabilitado y no se ejecutaron builds, publicación de imágenes ni despliegues.
+
 ## Flujo y archivos
 
 `.gitlab-ci.yml` define:
