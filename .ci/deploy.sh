@@ -17,8 +17,8 @@ backend_port=${CACC_BACKEND_PORT:-18080}
 [[ "$environment" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || fail
 [[ ${CACC_DEPLOY_HOST:-} =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*$ ]] || fail
 [[ ${CACC_DEPLOY_USER:-} =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || fail
-port "$ssh_port" 1 && port "$backend_port" 1024 || fail
-safe_path "${CACC_DEPLOY_ROOT:-}" && safe_path "${CACC_DEPLOY_ENV_FILE:-}" || fail
+if ! port "$ssh_port" 1 || ! port "$backend_port" 1024; then fail; fi
+if ! safe_path "${CACC_DEPLOY_ROOT:-}" || ! safe_path "${CACC_DEPLOY_ENV_FILE:-}"; then fail; fi
 [[ ${CI_COMMIT_SHA:-} =~ ^[a-f0-9]{40}$ ]] || fail
 [[ ${CI_REGISTRY:-} =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]{1,5})?$ ]] || fail
 [[ ${CI_REGISTRY_IMAGE:-} == "$CI_REGISTRY/"* && ${CI_REGISTRY_IMAGE:-} =~ ^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$ ]] || fail

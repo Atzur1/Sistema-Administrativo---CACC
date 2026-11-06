@@ -14,13 +14,13 @@ registry_user=$4
 image=$5
 backend_port=$6
 environment=$7
-safe_path "$release" && safe_path "$server_env" || fail
+if ! safe_path "$release" || ! safe_path "$server_env"; then fail; fi
 [[ "$release" =~ /releases/([a-f0-9]{40})$ ]] || fail
 sha=${BASH_REMATCH[1]}
 [[ "$registry" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]{1,5})?$ ]] || fail
 [[ "$registry_user" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.@+-]*$ ]] || fail
 [[ "$image" == "$registry/"* && "$image" == */backend:"$sha" && "$image" =~ ^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$ ]] || fail
-[[ "$backend_port" =~ ^[0-9]{1,5}$ ]] && ((10#$backend_port >= 1024 && 10#$backend_port <= 65535)) || fail
+if ! [[ "$backend_port" =~ ^[0-9]{1,5}$ ]] || ! ((10#$backend_port >= 1024 && 10#$backend_port <= 65535)); then fail; fi
 [[ "$environment" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || fail
 [[ -f "$server_env" && ! -L "$server_env" && -f "$release/compose.backend.yml" ]] || fail
 mode=$(stat -c '%a' -- "$server_env")
