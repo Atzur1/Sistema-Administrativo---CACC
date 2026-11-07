@@ -73,82 +73,14 @@
     color: var(--color-text-subtle);
 }
 
-/* ===== EXPORTAR (mismo patrón que Deudas y Morosidad) ===== */
-.export-wrap {
-    position: relative;
-    flex-shrink: 0;
-    /* Empuja el botón al extremo derecho del encabezado del panel */
+/* ===== EXPORTAR (menú compartido, HU-097) ===== */
+/* Empuja el menú al extremo derecho del encabezado del panel */
+app-export-menu {
     margin-left: auto;
 }
 
-.export-icon {
-    width: 15px;
-    height: 15px;
-    flex-shrink: 0;
-}
-
-.export-chevron {
-    width: 12px;
-    height: 12px;
-    flex-shrink: 0;
-    margin-left: -2px;
-}
-
-.export-menu {
-    position: absolute;
-    top: calc(100% + 8px);
-    right: 0;
-    z-index: 30;
-    margin: 0;
-    padding: var(--space-2);
-    width: 200px;
-    list-style: none;
-    background: #ffffff;
-    border: 1px solid #f1f5f9;
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-floating);
-    animation: fadeIn 0.12s ease both;
-}
-
-.export-menu button {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-1);
-    width: 100%;
-    padding: var(--space-2) var(--space-3);
-    background: transparent;
-    border: none;
-    border-radius: var(--radius-md);
-    font-family: inherit;
-    text-align: left;
-    cursor: pointer;
-    transition: background 0.15s ease;
-}
-
-.export-menu button:hover {
-    background: var(--color-brand-tint);
-}
-
-.export-menu-label {
-    font-size: var(--font-md);
-    font-weight: 700;
-    color: var(--color-text);
-}
-
-.export-menu-hint {
-    font-size: var(--font-sm);
-    color: var(--color-text-muted);
-}
-
-/* ===== BARRA DE FILTROS ===== */
+/* ===== BARRA DE FILTROS (app-filter-bar, HU-097) ===== */
 .panel-filtros {
-    display: flex;
-    /* .panel es column: acá hay que volver a fila o los filtros se apilan. */
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--space-4) var(--space-5);
     margin-bottom: 16px;
     padding: var(--space-4) var(--space-5);
     /* Hilo verde arriba: marca que este panel es el que controla la pantalla */
@@ -263,7 +195,7 @@
 
 .icon-efectivo {
     background: var(--color-brand-tint);
-    color: var(--color-brand);
+    color: var(--color-brand-deep);
 }
 
 .icon-transferencia {
@@ -296,7 +228,7 @@
 
 /* Cantidad de pagos y porcentaje debajo del monto (HU-070), en el color de su medio de pago */
 .card-detail {
-    font-size: var(--font-sm);
+    font-size: var(--font-base);
     font-weight: 600;
     line-height: 1.3;
     color: var(--color-text-muted);
@@ -323,7 +255,7 @@
 /* ===== TABLA DE PAGOS ===== */
 .tabla-conteo {
     margin-bottom: 10px;
-    font-size: var(--font-sm);
+    font-size: var(--font-base);
     color: var(--color-text-subtle);
 }
 
@@ -335,10 +267,102 @@
     color: var(--color-text-subtle);
 }
 
+/* HU-107: sin alto máximo ni scroll vertical: la tabla muestra una página (10 filas) y el resto se
+   recorre con el paginador. El scroll horizontal queda para pantallas angostas. */
 .tabla-scroll {
-    max-height: 340px;
-    overflow-y: auto;
     overflow-x: auto;
+}
+
+/* Mientras llega otra página u otro orden, la anterior queda visible pero atenuada: no parpadea. */
+.tabla-actualizando {
+    opacity: 0.55;
+    transition: opacity 0.15s ease;
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+/* Encabezado ordenable: el botón hereda la tipografía del encabezado y ocupa la celda. */
+.orden-boton {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0;
+    background: none;
+    border: none;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    color: inherit;
+    cursor: pointer;
+}
+
+.orden-boton:hover {
+    color: var(--color-text-dark);
+}
+
+.orden-boton:focus-visible {
+    outline: 2px solid var(--primary-green);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+}
+
+.orden-indicador {
+    font-size: var(--font-sm);
+    letter-spacing: 0;
+}
+
+.tabla th[aria-sort='none'] .orden-indicador {
+    opacity: 0.45;
+}
+
+.celda-fecha {
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text-muted);
+}
+
+/* ===== PAGINACIÓN (mismo paginador que "Pagos registrados", HU-088) ===== */
+.pagination {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-4);
+    margin-top: 14px;
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--color-bg-page);
+}
+
+.pagination-button {
+    padding: var(--space-2) var(--space-3);
+    background: var(--color-bg-card);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    font-family: inherit;
+    font-size: var(--font-base);
+    font-weight: 600;
+    color: var(--primary-green);
+    cursor: pointer;
+    transition: background 0.2s ease, opacity 0.2s ease;
+}
+
+.pagination-button:hover:not(:disabled) {
+    background: var(--color-brand-tint);
+}
+
+.pagination-button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.pagination-status {
+    font-size: var(--font-base);
+    color: var(--color-text-muted);
 }
 
 .tabla {
@@ -421,10 +445,11 @@
     align-items: center;
     gap: var(--space-5);
     flex-wrap: wrap;
-    /* El panel se estira a la altura de la tabla: que el contenido ocupe ese
-       alto y quede centrado, en vez de amontonarse arriba. */
+    /* HU-107: el panel se sigue estirando a la altura de la tabla, pero el donut queda arriba, debajo del
+       título. Con la tabla paginada (10 filas, sin alto máximo) centrarlo dejaba un hueco grande encima. */
     flex: 1;
-    align-content: center;
+    align-content: flex-start;
+    padding-top: var(--space-4);
 }
 
 .donut {
@@ -529,7 +554,7 @@
 }
 
 .legend-meta {
-    font-size: var(--font-sm);
+    font-size: var(--font-base);
     color: var(--color-text-subtle);
 }
 
@@ -549,7 +574,7 @@
 }
 
 .legend-amount {
-    font-size: var(--font-sm);
+    font-size: var(--font-base);
     color: var(--color-text-subtle);
 }
 

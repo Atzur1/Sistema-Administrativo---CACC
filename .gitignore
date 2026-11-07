@@ -36,6 +36,8 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 
+.fake
+
 # Docker deployment secrets (only the example is versioned)
 .env.docker
 .env.docker.*
@@ -44,3 +46,7 @@ Thumbs.db
 # Local CI verification evidence and pipeline artifacts.
 .ci-local-results/
 artifacts/
+
+# Python bytecode (scripts de QA en Python, p. ej. qa/HU-007, qa/HU-061)
+__pycache__/
+*.pyc

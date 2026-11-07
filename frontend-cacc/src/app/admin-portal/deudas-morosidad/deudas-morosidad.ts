@@ -1,10 +1,8 @@
 import {
   ChangeDetectorRef,
   Component,
-  ElementRef,
-  HostListener,
-  NgZone,
   OnInit,
+  ViewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -19,7 +17,11 @@ import { EstadoVacio } from '../../shared/estado-vacio/estado-vacio';
 import { ReportesService } from '../../services/reportes';
 import { NotificationService } from '../../shared/notifications/notification.service';
 import { triggerBlobDownload } from '../../shared/download-file';
-import { CategoryDebtModel, PaymentSummaryModel, PendingDebtorModel } from '../../models/PaymentModel';
+import { ExportFormat } from '../../shared/export-menu/export-menu';
+import { ReportExportMenu as ExportMenu } from '../../shared/export-menu/report-export-menu';
+import { ActiveFilter, ActiveFiltersCache, FilterBar } from '../../shared/filter-bar/filter-bar';
+import { CategoryDebtModel, EstadoDeportivo, PaymentSummaryModel, PendingDebtorModel } from '../../models/PaymentModel';
+import { SECCIONES } from '../secciones';
 
 // One row in the debtors ranking table
 interface DebtorRow {
@@ -41,8 +43,10 @@ interface AlumnoRow {
   dni: string;
   categoria: string;
   cantidadCuotas: number;
-  // Las que ya vencieron (el 10 del mes siguiente): de acá sale el estado deportivo.
+  // Las que ya vencieron (el 10 del mes siguiente).
   cantidadVencidas: number;
+  // El estado deportivo lo calcula el backend (HU-028): acá solo se muestra.
+  estadoDeportivo: EstadoDeportivo;
   montoTotal: number;
   // "yyyy-MM-dd" si el jugador está dado de baja (sigue debiendo), null si está activo
   fechaBaja: string | null;
@@ -53,7 +57,9 @@ interface DebtorHighlight {
   idJugador: number;
   initials: string;
   player: string;
-  detail: string;
+  category: string;
+  // HU-102: lo urgente, dicho con texto (además del color): "3 cuotas vencidas".
+  overdue: string;
   amount: string;
 }
 
@@ -105,15 +111,12 @@ const CURRENCY_FULL = new Intl.NumberFormat('es-AR', {
   maximumFractionDigits: 0,
 });
 
-// Regla de negocio del club (la valida y aplica el acceso a la cancha otro equipo; acá solo
-// se calcula y se muestra como referencia):
-//   Solo cuentan las cuotas VENCIDAS (la de cada mes vence el 10 del mes siguiente):
+// Regla de negocio del club (HU-028): solo cuentan las cuotas VENCIDAS (la de cada mes vence el 10 del mes siguiente):
 //   0 vencidas  -> habilitado aunque deba la cuota del mes ("En término").
 //   1 vencida   -> puede entrenar, NO puede jugar partidos oficiales.
 //   2+ vencidas -> inhabilitado por completo (ni entrenamientos ni oficiales).
-// No hay un campo propio en la base para esto ni un registro de CUÁNDO cruzó el umbral, así
-// que se deriva acá de la cantidad de cuotas vencidas que ya trae la API (estado actual).
-const VENCIDAS_PARA_INHABILITAR = 2;
+// La calcula el BACKEND, en un solo lugar, y es la misma que informa la API de integración al Portal Deportivo: esta pantalla
+// recibe el estado ya resuelto (`estadoDeportivo` / `sportStatus`) y no lo recalcula.
 
 // HU-020 (QA, 24/09): opción real y seleccionable del combo, no solo el
 // placeholder de fondo — así "Todas las categorías" aparece en la lista de
@@ -127,12 +130,19 @@ const SITUACION_BAJA = 'Dados de baja';
 @Component({
   selector: 'app-deudas-morosidad',
   standalone: true,
-  imports: [CommonModule, FormsModule, CustomSelect, Cargando, EstadoVacio],
+  imports: [CommonModule, FormsModule, CustomSelect, Cargando, EstadoVacio, ExportMenu, FilterBar],
   templateUrl: './deudas-morosidad.html',
   styleUrl: './deudas-morosidad.css',
 })
 export class DeudasMorosidad implements OnInit {
+  // Nombre oficial de la sección (HU-103): el mismo del menú lateral y de la barra superior.
+  readonly tituloPantalla = SECCIONES['deudas-morosidad'];
+
   cargando = true;
+
+  // La barra de filtros compartida (HU-097/HU-102), para descartar una búsqueda escrita y no aplicada al limpiar
+  // desde el estado vacío de resultados.
+  @ViewChild(FilterBar) private barraFiltros?: FilterBar;
 
   // Banner: valores globales del club por default; si hay una categoría
   // filtrada (HU-020, QA 24/09), se recalcula sobre ese subgrupo — ver
@@ -184,8 +194,7 @@ export class DeudasMorosidad implements OnInit {
   private categoriasMap = new Map<string, number>();
 
   // HU-021: exportar la lista de deudores (respeta el filtro de categoría
-  // activo, tal como pide el criterio de aceptación) a PDF o CSV.
-  exportMenuOpen = false;
+  // activo, tal como pide el criterio de aceptación) a PDF o CSV, con el menú compartido (HU-097).
   exportando = false;
 
   // HU-093: tono de la etiqueta de estado compartida (styles.css). Dado de baja va en neutro,
@@ -207,14 +216,15 @@ export class DeudasMorosidad implements OnInit {
   // Guardado para poder recalcular el banner cuando cambia la categoría
   // elegida, sin pedirlo de nuevo al servidor cada vez (HU-020, QA 24/09).
   private resumenGlobal: PaymentSummaryModel | null = null;
+  // HU-102: la categoría con la que se calculó el encabezado (null = todo el club; undefined = todavía no se
+  // calculó). Buscar, elegir estado o situación no cambia el alcance de las métricas, así que no las recalcula.
+  private categoriaDelBanner: string | null | undefined = undefined;
 
   constructor(
     private pagosService: PagosService,
     private reportesService: ReportesService,
     private notifications: NotificationService,
     private cdr: ChangeDetectorRef,
-    private elementRef: ElementRef<HTMLElement>,
-    private ngZone: NgZone,
     private router: Router,
   ) {}
 
@@ -232,7 +242,7 @@ export class DeudasMorosidad implements OnInit {
       next: ({ pendientes, resumen }) => {
         this.allPendientes = pendientes;
         this.resumenGlobal = resumen;
-        this.recalcularBanner();
+        this.recalcularBanner(true);
       },
       error: () => {
         this.cdr.detectChanges();
@@ -277,7 +287,7 @@ export class DeudasMorosidad implements OnInit {
             ),
           ];
         }
-        this.aplicarFiltro();
+        this.aplicarFiltro(true);
         this.cargando = false;
         this.cdr.detectChanges();
       },
@@ -345,6 +355,7 @@ export class DeudasMorosidad implements OnInit {
   }
 
   limpiarFiltros(): void {
+    this.barraFiltros?.reiniciarBusqueda();
     this.selectedCategoria = null;
     this.selectedEstado = null;
     this.selectedSituacion = null;
@@ -352,8 +363,32 @@ export class DeudasMorosidad implements OnInit {
     this.aplicarFiltro();
   }
 
-  toggleExportMenu(): void {
-    this.ngZone.run(() => (this.exportMenuOpen = !this.exportMenuOpen));
+  // La búsqueda llega de la barra compartida ya con su espera de 300 ms (HU-097).
+  onBusquedaChange(texto: string): void {
+    this.busqueda = texto;
+    this.aplicarFiltro();
+  }
+
+  // HU-097: cada filtro puesto, como etiqueta que se quita sola.
+  private readonly filtrosCache = new ActiveFiltersCache();
+  get filtrosActivos(): ActiveFilter[] {
+    const lista: ActiveFilter[] = [];
+    if (this.busqueda.trim()) lista.push({ key: 'busqueda', label: `Búsqueda: ${this.busqueda.trim()}` });
+    if (this.categoriaActiva) lista.push({ key: 'categoria', label: `Categoría: ${this.categoriaActiva}` });
+    if (this.selectedEstado) lista.push({ key: 'estado', label: `Estado: ${this.selectedEstado}` });
+    if (this.selectedSituacion) lista.push({ key: 'situacion', label: `Jugadores: ${this.selectedSituacion}` });
+    return this.filtrosCache.get(lista);
+  }
+
+  quitarFiltro(key: string): void {
+    switch (key) {
+      case 'busqueda': this.busqueda = ''; break;
+      case 'categoria': this.selectedCategoria = null; break;
+      case 'estado': this.selectedEstado = null; break;
+      case 'situacion': this.selectedSituacion = null; break;
+      default: return;
+    }
+    this.aplicarFiltro();
   }
 
   // HU-021: el idCategoria activo (no el nombre) es lo que el backend necesita
@@ -361,16 +396,15 @@ export class DeudasMorosidad implements OnInit {
   // no contra allPendientes: antes, filtrar/exportar una categoría sin
   // deudores hoy no encontraba ningún id (porque esa categoría no tenía
   // ninguna fila en allPendientes) y el filtro quedaba roto.
-  private get idCategoriaActivo(): number | null {
+  get idCategoriaActivo(): number | null {
     const categoria = this.categoriaActiva;
     if (!categoria) return null;
     return this.categoriasMap.get(categoria) ?? null;
   }
 
-  exportarDeudores(formato: 'pdf' | 'csv'): void {
+  exportarDeudores(formato: ExportFormat): void {
     if (this.exportando) return;
 
-    this.exportMenuOpen = false;
     this.exportando = true;
     const idCategoria = this.idCategoriaActivo;
     const request =
@@ -393,20 +427,6 @@ export class DeudasMorosidad implements OnInit {
     });
   }
 
-  // Cierra el menú Exportar si el click fue afuera. Busca ".export-wrap"
-  // puntualmente (no todo el host del componente, que es el dashboard entero)
-  // porque si no, cualquier click en la pantalla — un filtro, una fila de la
-  // tabla — quedaría "adentro" y el menú nunca se cerraría.
-  @HostListener('document:click', ['$event'])
-  onDocumentClick(event: MouseEvent): void {
-    if (!this.exportMenuOpen) return;
-
-    const wrap = this.elementRef.nativeElement.querySelector('.export-wrap');
-    if (wrap && !wrap.contains(event.target as Node)) {
-      this.ngZone.run(() => (this.exportMenuOpen = false));
-    }
-  }
-
   // Clic en una barra de "Deuda por categoría": salta directo al ranking de
   // esa categoría, sin tener que ir a buscarla en el combo de arriba.
   filtrarPorCategoria(categoria: string): void {
@@ -414,7 +434,8 @@ export class DeudasMorosidad implements OnInit {
     this.aplicarFiltro();
   }
 
-  private aplicarFiltro(): void {
+  // forzarBanner: cuando llegan datos nuevos del servidor, el subtotal de la categoría puede haber cambiado.
+  private aplicarFiltro(forzarBanner = false): void {
     const categoria = this.categoriaActiva;
     let filtrados = this.allRows;
 
@@ -431,11 +452,11 @@ export class DeudasMorosidad implements OnInit {
     // El estado deportivo (inhabilitado / solo entrenamientos) es de los jugadores activos: un dado de baja
     // ya no entrena ni juega, así que esos filtros y el panel de inhabilitados no lo incluyen.
     if (this.selectedEstado === 'Inhabilitado') {
-      filtrados = filtrados.filter((p) => !p.fechaBaja && p.cantidadVencidas >= VENCIDAS_PARA_INHABILITAR);
+      filtrados = filtrados.filter((p) => p.estadoDeportivo === 'inhabilitado');
     } else if (this.selectedEstado === 'Solo entrenamientos') {
-      filtrados = filtrados.filter((p) => !p.fechaBaja && p.cantidadVencidas === 1);
+      filtrados = filtrados.filter((p) => p.estadoDeportivo === 'solo_entrenamientos');
     } else if (this.selectedEstado === 'En término') {
-      filtrados = filtrados.filter((p) => !p.fechaBaja && p.cantidadVencidas === 0);
+      filtrados = filtrados.filter((p) => p.estadoDeportivo === 'habilitado');
     }
 
     const termino = this.busqueda.trim().toLowerCase();
@@ -447,10 +468,10 @@ export class DeudasMorosidad implements OnInit {
 
     this.debtors = filtrados.map(mapDebtorRow);
     this.topInhabilitados = filtrados
-      .filter((p) => !p.fechaBaja && p.cantidadVencidas >= VENCIDAS_PARA_INHABILITAR)
+      .filter((p) => p.estadoDeportivo === 'inhabilitado')
       .slice(0, 5)
       .map(mapHighlight);
-    this.recalcularBanner();
+    this.recalcularBanner(forzarBanner);
     this.cdr.detectChanges();
   }
 
@@ -459,13 +480,17 @@ export class DeudasMorosidad implements OnInit {
   // ESA categoría, no seguir mostrando los totales globales del club. Se
   // calcula sobre allRows (la misma lista que alimenta la grilla de abajo)
   // para que el subtotal coincida exacto con lo que se ve en pantalla.
-  private recalcularBanner(): void {
+  // HU-102: búsqueda, estado y situación filtran la lista, no las métricas: con la misma categoría (y sin datos
+  // nuevos, forzar = false) el encabezado queda como está, sin volver a contar desde $0.
+  private recalcularBanner(forzar = false): void {
     const categoria = this.categoriaActiva;
+    if (!forzar && categoria === this.categoriaDelBanner) return;
 
     if (categoria) {
       const filas = this.allRows.filter((p) => p.categoria === categoria);
       const montoTotal = filas.reduce((acc, p) => acc + p.montoTotal, 0);
-      const inhabilitados = filas.filter((p) => !p.fechaBaja && p.cantidadVencidas >= VENCIDAS_PARA_INHABILITAR).length;
+      const inhabilitados = filas.filter((p) => p.estadoDeportivo === 'inhabilitado').length;
+      this.categoriaDelBanner = categoria;
       this.animateBannerMetrics([
         { label: 'Deuda total', raw: montoTotal, format: formatCompactCurrency },
         { label: 'Deudores', raw: filas.length, format: (n) => String(n) },
@@ -478,6 +503,7 @@ export class DeudasMorosidad implements OnInit {
     // llegó la respuesta de /pagos/resumen, se deja el banner como está
     // (placeholders) — esa misma respuesta va a llamar a este método de nuevo.
     if (!this.resumenGlobal) return;
+    this.categoriaDelBanner = null;
     this.animateBannerMetrics(buildBannerTargets(this.resumenGlobal, this.allPendientes));
   }
 
@@ -529,6 +555,7 @@ function mapAccountRow(a: PlayerAccountModel): AlumnoRow {
     categoria: a.category,
     cantidadCuotas: a.pendingInstallments,
     cantidadVencidas: a.overdueInstallments ?? 0,
+    estadoDeportivo: a.sportStatus,
     montoTotal: a.amountOwed,
     fechaBaja: a.leaveDate ?? null,
   };
@@ -537,11 +564,11 @@ function mapAccountRow(a: PlayerAccountModel): AlumnoRow {
 function mapDebtorRow(p: AlumnoRow, index: number): DebtorRow {
   // Dado de baja: sigue debiendo, pero ya no tiene situación deportiva. Se muestra la fecha de la baja.
   const [anio, mes, dia] = (p.fechaBaja ?? '').slice(0, 10).split('-');
-  const estado: Pick<DebtorRow, 'status' | 'statusLabel'> = p.fechaBaja
+  const estado: Pick<DebtorRow, 'status' | 'statusLabel'> = p.estadoDeportivo === 'baja'
     ? { status: 'left', statusLabel: `Dado de baja ${dia}/${mes}/${anio}` }
-    : p.cantidadVencidas >= VENCIDAS_PARA_INHABILITAR
+    : p.estadoDeportivo === 'inhabilitado'
       ? { status: 'suspended', statusLabel: 'Inhabilitado' }
-      : p.cantidadVencidas === 1
+      : p.estadoDeportivo === 'solo_entrenamientos'
         ? { status: 'partial', statusLabel: 'Solo entrenamientos' }
         : { status: 'current', statusLabel: 'En término' };
   return {
@@ -561,7 +588,8 @@ function mapHighlight(p: AlumnoRow): DebtorHighlight {
     idJugador: p.idJugador,
     initials: initialsOf(p.nombreCompleto),
     player: p.nombreCompleto,
-    detail: `${p.categoria} · ${p.cantidadVencidas} cuotas vencidas`,
+    category: p.categoria,
+    overdue: `${p.cantidadVencidas} ${p.cantidadVencidas === 1 ? 'cuota vencida' : 'cuotas vencidas'}`,
     amount: formatCompactCurrency(p.montoTotal),
   };
 }
@@ -583,9 +611,7 @@ function buildBannerTargets(
   resumen: PaymentSummaryModel,
   pendientes: PendingDebtorModel[],
 ): BannerMetricTarget[] {
-  const inhabilitados = pendientes.filter(
-    (p) => !p.fechaBaja && p.cantidadVencidas >= VENCIDAS_PARA_INHABILITAR,
-  ).length;
+  const inhabilitados = pendientes.filter((p) => p.estadoDeportivo === 'inhabilitado').length;
   return [
     { label: 'Deuda total', raw: resumen.deudaGlobalTotal, format: formatCompactCurrency },
     { label: 'Deudores', raw: resumen.jugadoresMorosos, format: (n) => String(n) },

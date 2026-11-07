@@ -1,8 +1,5 @@
-﻿/* Color de la sección en el encabezado compartido (ver styles.css): rojo, alerta de deuda. */
-:host {
-  --section-accent: var(--color-danger);
-  --section-accent-bg: var(--color-danger-bg);
-}
+﻿/* Encabezado compartido (ver styles.css) con el color por defecto, verde: es una pantalla de plata como Cuotas y Pagos.
+   HU-102: el rojo queda para lo urgente (las etiquetas de cuotas vencidas e inhabilitado), no para decorar la sección. */
 
 /* ===== ANIMATIONS ===== */
 /* fadeSlideUp y growWidth (antes "barGrow") viven ahora en styles.css (global) */
@@ -58,17 +55,10 @@
     animation-delay: 80ms;
 }
 
-/* Jugadores inhabilitados: caja en rojo, para que se distinga a simple vista
-   como algo grave y no como un panel informativo más. */
+/* Jugadores inhabilitados: panel neutro como los demás (HU-102). Lo grave se lee en cada fila, en la etiqueta
+   "N cuotas vencidas", con texto y color de peligro. */
 .panel-suspended {
     animation-delay: 160ms;
-    background: var(--glass-bg-danger);
-    border-color: var(--glass-border-danger);
-    box-shadow: var(--shadow-rest);
-}
-
-.panel-suspended .panel-title {
-    color: var(--color-danger);
 }
 
 .panel-categorias {
@@ -93,143 +83,45 @@
     flex-wrap: wrap;
 }
 
-/* ---- HU-021: exportar reporte ---- */
-.export-wrap {
-    position: relative;
-    flex-shrink: 0;
+/* ===== BARRA DE FILTROS (app-filter-bar, HU-097/HU-102) =====
+   A ancho completo, debajo del encabezado y antes de los paneles, como en Recaudación Mensual y Auditoría. El
+   buscador, las etiquetas y "Limpiar filtros" son de la barra compartida: acá solo el panel y los desplegables. */
+.panel-filtros {
+    margin-bottom: 16px;
+    padding: var(--space-4) var(--space-5);
+    /* Hilo verde arriba: marca que este panel es el que controla la lista */
+    border-top: 3px solid var(--color-brand);
 }
 
-.export-icon {
-    width: 15px;
-    height: 15px;
-    flex-shrink: 0;
-}
-
-.export-chevron {
-    width: 12px;
-    height: 12px;
-    flex-shrink: 0;
-    margin-left: -2px;
-}
-
-.export-menu {
-    position: absolute;
-    top: calc(100% + 8px);
-    right: 0;
-    z-index: 30;
-    margin: 0;
-    padding: var(--space-2);
-    width: 200px;
-    list-style: none;
-    background: #ffffff;
-    border: 1px solid #f1f5f9;
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-floating);
-    animation: fadeIn 0.12s ease both;
-}
-
-.export-menu button {
+.field {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
     gap: var(--space-1);
-    width: 100%;
-    padding: var(--space-2) var(--space-3);
-    background: transparent;
-    border: none;
-    border-radius: var(--radius-md);
-    font-family: inherit;
-    text-align: left;
-    cursor: pointer;
-    transition: background 0.15s ease;
+    min-width: 0;
 }
 
-.export-menu button:hover {
-    background: var(--color-brand-tint);
-}
-
-.export-menu-label {
-    font-size: var(--font-md);
+.field-label {
+    font-size: var(--font-xs);
     font-weight: 700;
-    color: var(--color-text);
-}
-
-.export-menu-hint {
-    font-size: var(--font-sm);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
     color: var(--color-text-muted);
-}
-
-/* Buscador + filtros: en una lista que puede tener cientos de jugadores, esta
-   fila no es un extra, es lo que hace usable la tabla. */
-.filter-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex-wrap: wrap;
-    margin-top: 12px;
-}
-
-.search-control {
-    position: relative;
-    width: 220px;
-    flex-shrink: 0;
-}
-
-.search-icon {
-    position: absolute;
-    top: 50%;
-    left: 12px;
-    transform: translateY(-50%);
-    width: 15px;
-    height: 15px;
-    color: var(--color-text-muted);
-    pointer-events: none;
-}
-
-.search-control input {
-    width: 100%;
-    height: 44px;
-    padding: 0 var(--space-3) 0 calc(var(--space-6) + var(--space-1));
-    box-sizing: border-box;
-    background: var(--action-field-bg);
-    border: 1px solid var(--action-border);
-    border-radius: var(--radius-md);
-    font-family: inherit;
-    font-size: var(--font-md);
-    color: var(--color-text);
-    outline: none;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
-}
-
-.search-control input::placeholder {
-    color: var(--color-text-muted);
-    opacity: 0.8;
-}
-
-.search-control input:hover {
-    border-color: var(--color-brand);
-}
-
-.search-control input:focus {
-    background: var(--action-bg);
-    border-color: var(--action-accent);
-    box-shadow: var(--shadow-focus);
 }
 
 .filter-control {
-    width: 170px;
+    width: 200px;
     flex-shrink: 0;
+}
+
+.filter-scope {
+    font-size: var(--font-base);
+    color: var(--color-text-muted);
 }
 
 .filter-count {
     margin: 10px 2px 0;
-    font-size: var(--font-sm);
+    font-size: var(--font-base);
     color: var(--color-text-muted);
-}
-
-/* El aspecto viene de .boton-fantasma (styles.css); acá solo la altura de los campos de la fila. */
-.clear-filter-btn {
-    height: 44px;
 }
 
 .panel-title {
@@ -239,7 +131,7 @@
 }
 
 .panel-subtitle {
-    font-size: var(--font-sm);
+    font-size: var(--font-base);
     color: var(--color-text-muted);
 }
 
@@ -248,9 +140,9 @@
 /* Explica qué significa cada estado de la columna "Estado" */
 .table-legend {
     margin: 10px 2px 0;
-    font-size: var(--font-sm);
+    font-size: var(--font-base);
     line-height: 1.5;
-    color: #8a8f8a;
+    color: var(--color-text-muted);
 }
 
 /* ===== DEBTORS TABLE ===== */
@@ -313,7 +205,7 @@
     width: 40px;
 }
 
-/* Numbered circle; the top three debtors are highlighted */
+/* Numbered circle; the top three debtors are highlighted (en verde: un puesto alto no es un vencimiento, HU-102) */
 .rank-badge {
     display: flex;
     align-items: center;
@@ -328,8 +220,8 @@
 }
 
 .rank-badge.rank-top {
-    background: var(--color-danger-bg);
-    color: var(--color-danger);
+    background: var(--color-brand-tint);
+    color: var(--color-brand-deep);
 }
 
 .cell-player {
@@ -377,8 +269,8 @@
     width: 32px;
     height: 32px;
     border-radius: var(--radius-pill);
-    background: var(--color-danger-bg);
-    color: var(--color-danger);
+    background: var(--color-bg-page);
+    color: var(--color-text-muted);
     font-size: var(--font-sm);
     font-weight: 700;
     flex-shrink: 0;
@@ -401,14 +293,17 @@
 }
 
 .suspended-detail {
-    font-size: var(--font-sm);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    font-size: var(--font-base);
     color: var(--color-text-muted);
-    white-space: nowrap;
 }
 
 .suspended-amount {
     margin-left: auto;
-    color: var(--color-danger);
+    color: var(--color-text);
     font-size: var(--font-md);
     font-weight: 700;
     white-space: nowrap;
@@ -497,7 +392,7 @@
 .categoria-total {
     font-size: var(--font-md);
     font-weight: 700;
-    color: var(--color-danger);
+    color: var(--color-text);
     white-space: nowrap;
     flex-shrink: 0;
 }
@@ -518,7 +413,7 @@
 }
 
 .categoria-count {
-    font-size: var(--font-sm);
+    font-size: var(--font-base);
     color: var(--color-text-muted);
 }
 
@@ -537,16 +432,11 @@
     .dashboard {
         padding: var(--space-4);
     }
+}
 
-    /* Buscador y filtros apilados a ancho completo en vez de achicarse */
-    .filter-row {
-        flex-direction: column;
-        align-items: stretch;
-    }
-
-    .search-control,
-    .filter-control,
-    .clear-filter-btn {
+/* La barra de filtros pasa a columna (app-filter-bar): los desplegables, a ancho completo */
+@media (max-width: 768px) {
+    .filter-control {
         width: 100%;
     }
 }

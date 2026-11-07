@@ -1,6 +1,7 @@
+import { ChangeDetectorRef } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { from } from 'rxjs';
+import { NEVER, from, of } from 'rxjs';
 
 import { DeudasMorosidad } from './deudas-morosidad';
 import { PagosService } from '../../services/pagos';
@@ -40,6 +41,8 @@ function debtor(
     amountOwed: amount,
     pendingInstallments: installments,
     overdueInstallments: overdue,
+    // Como lo informa el backend (la misma regla que la API de integración).
+    sportStatus: overdue >= 2 ? 'inhabilitado' : overdue === 1 ? 'solo_entrenamientos' : 'habilitado',
   };
 }
 
@@ -65,7 +68,7 @@ async function create(
     providers: [
       provideRouter([]),
       { provide: PagosService, useValue: pagosService },
-      { provide: ReportesService, useValue: {} },
+      { provide: ReportesService, useValue: { contar: vi.fn(() => of({tipo: 'deudores', cantidadFilas: debtors.length})) } },
       { provide: NotificationService, useValue: { notify: vi.fn() } },
     ],
   }).compileComponents();
@@ -153,6 +156,7 @@ describe('DeudasMorosidad - jugadores dados de baja (HU-081)', () => {
   const baja = (id: number, nombre: string, cuotas: number, monto: number): PlayerAccountModel => ({
     ...debtor(id, nombre, cuotas, monto),
     leaveDate: '2026-09-15',
+    sportStatus: 'baja', // el backend informa baja aunque el jugador deba cuotas vencidas
   });
 
   it('muestra al dado de baja con su fecha en lugar del estado deportivo', async () => {
@@ -195,7 +199,7 @@ describe('DeudasMorosidad - jugadores dados de baja (HU-081)', () => {
 // vencidas. Quien debe la cuota del mes pero todavía no venció sigue habilitado ("En término").
 describe('DeudasMorosidad - estado deportivo por cuotas vencidas', () => {
   const pills = (fixture: Awaited<ReturnType<typeof create>>) =>
-    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.etiqueta-estado')).map((p) => p.textContent?.trim());
+    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.debtors-table .etiqueta-estado')).map((p) => p.textContent?.trim());
 
   it('sin cuotas vencidas está en término; con 1 solo entrena; con 2 o más inhabilitado', async () => {
     const fixture = await create([
@@ -271,5 +275,168 @@ describe('DeudasMorosidad - filtro por categoría (HU-020)', () => {
     const banner = component.bannerMetrics;
     expect(banner.find((m) => m.label === 'Deuda total')?.value).toBe('$92 k');
     expect(banner.find((m) => m.label === 'Deudores')?.value).toBe('1');
+  });
+});
+
+// HU-097: barra de filtros y menú de exportación compartidos.
+describe('DeudasMorosidad - filtros y exportación compartidos (HU-097)', () => {
+  const refrescar = (fixture: ComponentFixture<DeudasMorosidad>) => {
+    fixture.componentRef.injector.get(ChangeDetectorRef).markForCheck();
+    fixture.detectChanges();
+  };
+
+  it('shows each active filter as a chip, and its × removes only that one', async () => {
+    const fixture = await create([debtor(1, 'SANTIAGO', 1, 92000), debtor(2, 'NICOLAS', 2, 184000, 'Pt preAFA 2015')]);
+    const component = fixture.componentInstance;
+    const el = fixture.nativeElement as HTMLElement;
+
+    component.selectedCategoria = 'AFA 20067';
+    component.selectedEstado = 'Solo entrenamientos';
+    component.onFiltrosChange();
+    refrescar(fixture);
+
+    const chips = () => Array.from(el.querySelectorAll('.filter-bar-chip')).map((c) => c.textContent!.replace('×', '').trim());
+    expect(chips()).toEqual(['Categoría: AFA 20067', 'Estado: Solo entrenamientos']);
+
+    el.querySelectorAll<HTMLButtonElement>('.filter-bar-chip button')[1].click();
+    refrescar(fixture);
+
+    expect(component.selectedEstado).toBeNull();
+    expect(component.selectedCategoria).toBe('AFA 20067');
+    expect(chips()).toEqual(['Categoría: AFA 20067']);
+  });
+
+  it('the search waits 300 ms before filtering the list', async () => {
+    const fixture = await create([debtor(1, 'SANTIAGO', 1, 92000), debtor(2, 'NICOLAS', 2, 184000)]);
+    const el = fixture.nativeElement as HTMLElement;
+    vi.useFakeTimers();
+    try {
+      const input = el.querySelector<HTMLInputElement>('app-filter-bar input[type="search"]')!;
+      input.value = 'nico';
+      input.dispatchEvent(new Event('input'));
+      vi.advanceTimersByTime(250);
+      refrescar(fixture);
+      expect(tablePlayers(fixture)).toHaveLength(2);
+
+      vi.advanceTimersByTime(60);
+      refrescar(fixture);
+      expect(tablePlayers(fixture)).toEqual(['PRUEBA, NICOLAS']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses the shared "Exportar Reporte" menu and exports with the active category', async () => {
+    const fixture = await create([debtor(1, 'SANTIAGO', 1, 92000)], [{ idCategoria: 5, nombre: 'AFA 20067' }]);
+    const component = fixture.componentInstance;
+    const el = fixture.nativeElement as HTMLElement;
+    const exportarDeudoresCsv = vi.fn(() => NEVER);
+    (TestBed.inject(ReportesService) as unknown as Record<string, unknown>)['exportarDeudoresCsv'] = exportarDeudoresCsv;
+
+    expect(el.querySelector('app-export-menu .export-menu-trigger')!.textContent!.trim()).toBe('Exportar Reporte');
+    component.selectedCategoria = 'AFA 20067';
+    component.exportarDeudores('csv');
+
+    expect(exportarDeudoresCsv).toHaveBeenCalledWith(5);
+  });
+});
+
+// HU-102: encabezado y barra de filtros unificados, y el rojo reservado a lo urgente.
+describe('DeudasMorosidad - encabezado y filtros unificados (HU-102)', () => {
+  const refrescar = (fixture: ComponentFixture<DeudasMorosidad>) => {
+    fixture.componentRef.injector.get(ChangeDetectorRef).markForCheck();
+    fixture.detectChanges();
+  };
+
+  // El conteo animado del encabezado corre con requestAnimationFrame: acá se controla a mano para ver lo que
+  // vería la persona (valor final, o el "$0" desde el que vuelve a contar).
+  let cuadros: FrameRequestCallback[] = [];
+  const originalRaf = window.requestAnimationFrame;
+  beforeEach(() => {
+    cuadros = [];
+    window.requestAnimationFrame = ((cb: FrameRequestCallback) => cuadros.push(cb)) as typeof window.requestAnimationFrame;
+  });
+  afterEach(() => {
+    window.requestAnimationFrame = originalRaf;
+    vi.useRealTimers();
+  });
+  const terminarAnimaciones = () => {
+    while (cuadros.length) cuadros.shift()!(performance.now() + 5000);
+  };
+  const metricas = (fixture: ComponentFixture<DeudasMorosidad>) =>
+    Object.fromEntries(fixture.componentInstance.bannerMetrics.map((m) => [m.label, m.value]));
+
+  const RESUMEN: PaymentSummaryModel = { ...EMPTY_SUMMARY, deudaGlobalTotal: 276000, jugadoresMorosos: 2 };
+
+  it('buscar, elegir estado o situación no cambia ni reinicia las métricas del encabezado', async () => {
+    const fixture = await create(
+      [debtor(1, 'SANTIAGO', 1, 92000), debtor(2, 'NICOLAS', 2, 184000)], [], RESUMEN);
+    terminarAnimaciones();
+    const antes = metricas(fixture);
+    expect(antes['Deuda total']).toBe('$276 k');
+
+    const component = fixture.componentInstance;
+    component.onBusquedaChange('nico');
+    component.selectedEstado = 'Inhabilitado';
+    component.onFiltrosChange();
+    component.selectedSituacion = 'Activos';
+    component.onFiltrosChange();
+
+    expect(metricas(fixture)).toEqual(antes);              // no volvió a contar desde $0
+    expect(tablePlayers(fixture)).toEqual(['PRUEBA, NICOLAS']);
+  });
+
+  it('la barra va a ancho completo debajo del encabezado, antes de los paneles, y aclara qué filtra', async () => {
+    const fixture = await create([debtor(1, 'SANTIAGO', 1, 92000)]);
+    const el = fixture.nativeElement as HTMLElement;
+
+    const barra = el.querySelector('.dashboard > .panel-filtros app-filter-bar');
+    expect(barra).not.toBeNull();
+    expect(el.querySelector('.main-grid app-filter-bar')).toBeNull();
+    expect(barra!.compareDocumentPosition(el.querySelector('.main-grid')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(el.querySelector('.panel-filtros [filterBarNote]')!.textContent).toContain('Lista de deudores');
+    // El contador de resultados sigue con su lista.
+    expect(el.querySelector('.panel-ranking .filter-count')).not.toBeNull();
+  });
+
+  it('cada desplegable tiene una etiqueta que llega al botón del desplegable', async () => {
+    const fixture = await create([debtor(1, 'SANTIAGO', 1, 92000)]);
+    const el = fixture.nativeElement as HTMLElement;
+
+    for (const [id, texto] of [['filtro-categoria-deudores', 'Categoría'], ['filtro-estado-deudores', 'Estado'], ['filtro-situacion-deudores', 'Jugadores']]) {
+      expect(el.querySelector(`.panel-filtros label[for="${id}"]`)!.textContent!.trim()).toBe(texto);
+      expect(el.querySelector(`button#${id}`)).not.toBeNull();
+    }
+  });
+
+  it('"Limpiar filtros" no borra el período de "Deuda por categoría" ni deja una búsqueda escrita pendiente', async () => {
+    const fixture = await create([debtor(1, 'SANTIAGO', 1, 92000), debtor(2, 'NICOLAS', 2, 184000)]);
+    const component = fixture.componentInstance;
+    const el = fixture.nativeElement as HTMLElement;
+    component.cambiarPeriodo('anio');
+    component.selectedEstado = 'Inhabilitado';
+    component.onFiltrosChange();
+    refrescar(fixture);
+    vi.useFakeTimers();
+
+    const input = el.querySelector<HTMLInputElement>('app-filter-bar input[type="search"]')!;
+    input.value = 'zzz';
+    input.dispatchEvent(new Event('input'));
+    el.querySelector<HTMLButtonElement>('.filter-bar-clear')!.click();
+    vi.advanceTimersByTime(300);
+    refrescar(fixture);
+
+    expect(component.periodoModo).toBe('anio');
+    expect(component.busqueda).toBe('');
+    expect(tablePlayers(fixture)).toHaveLength(2);
+  });
+
+  it('en "Jugadores inhabilitados" lo urgente se lee con texto: la cantidad de cuotas vencidas', async () => {
+    const fixture = await create([debtor(2, 'NICOLAS', 3, 276000)]);
+    const el = fixture.nativeElement as HTMLElement;
+
+    const etiqueta = el.querySelector('.panel-suspended .etiqueta-estado')!;
+    expect(etiqueta.textContent!.trim()).toBe('3 cuotas vencidas');
+    expect(etiqueta.classList).toContain('tono-peligro');
   });
 });

@@ -15,7 +15,7 @@
     </span>
 
     <div class="header-text">
-      <h1 class="header-title">Usuarios y Permisos</h1>
+      <h1 class="header-title">{{ tituloPantalla }}</h1>
       <span class="header-subtitle">Quién tiene acceso al Portal Administrativo y con qué rol</span>
     </div>
 
@@ -143,7 +143,7 @@
                 </td>
               </tr>
             } @else {
-              @for (usuario of habilitadosVisibles(); track usuario.idUsuario + '-' + refrescoRoles()) {
+              @for (usuario of habilitadosVisibles(); track usuario.idUsuario) {
                 <tr [class.row-menu-open]="menuAbierto() === usuario.idUsuario">
                   <td>
                     <div class="cell-user">
@@ -167,11 +167,16 @@
                   </td>
                   <td>
                     <app-custom-select
+                      #rolSelect
+                      #rolModelo="ngModel"
                       class="rol-select"
                       [options]="rolOptions"
                       [ngModel]="usuario.rolPortal"
-                      (ngModelChange)="onRolHabilitadoChange(usuario, $event)"
+                      (ngModelChange)="onRolHabilitadoChange(usuario, $event, rolModelo, rolSelect)"
                     ></app-custom-select>
+                    @if (estadoDelRol(usuario); as estado) {
+                      <span class="rol-estado">{{ estado }}</span>
+                    }
                   </td>
                   <td>
                     <span class="etiqueta-estado"
@@ -278,7 +283,7 @@
                     ></app-custom-select>
                   </td>
                   <td class="cell-actions">
-                    <button type="button" class="icon-button icon-edit-visible" (click)="abrirEditar(candidato)" aria-label="Editar datos" title="Corregir nombre, apellido o DNI">
+                    <button type="button" class="icon-button icon-edit-visible area-tactil" (click)="abrirEditar(candidato)" aria-label="Editar datos" title="Corregir nombre, apellido o DNI">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
                         <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
@@ -367,6 +372,7 @@
       textoConfirmar="Confirmar cambio"
       textoEnCurso="Guardando…"
       [enCurso]="rolSubmitting()"
+      [focoAlCerrar]="cambio.selector?.elementoFoco ?? null"
       (confirmar)="confirmarCambioDeRol()"
       (cerrar)="cancelarCambioDeRol()"
     >
@@ -467,6 +473,7 @@
     textoConfirmar="Deshabilitar"
     textoEnCurso="Deshabilitando…"
     [enCurso]="bajaSubmitting()"
+    [focoAlCerrar]="botonMenu"
     (confirmar)="confirmarBajaAccion()"
     (cerrar)="cancelarBaja()"
   >
@@ -487,6 +494,7 @@
     textoConfirmar="Enviar correo"
     textoEnCurso="Enviando…"
     [enCurso]="enlaceSubmitting()"
+    [focoAlCerrar]="botonMenu"
     (confirmar)="confirmarEnlaceAccion()"
     (cerrar)="cancelarEnlace()"
   >

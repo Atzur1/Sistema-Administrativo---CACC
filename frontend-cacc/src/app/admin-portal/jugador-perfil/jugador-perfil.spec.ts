@@ -1,3 +1,4 @@
+import { ChangeDetectorRef } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { from } from 'rxjs';
@@ -129,9 +130,44 @@ describe('JugadorPerfil - historial de pagos', () => {
     it('muestra los datos básicos del jugador en el encabezado', async () => {
       const { el } = await crear();
 
-      expect(texto(el.querySelector('.profile-name'))).toBe('PRUEBA, MATIAS');
-      expect(texto(el.querySelector('.profile-meta'))).toBe('DNI 99000003 · AFA 20067');
-      expect(texto(el.querySelector('.profile-avatar'))).toBe('PM');
+      expect(texto(el.querySelector('h1'))).toBe('PRUEBA, MATIAS');
+      expect(texto(el.querySelector('.cj-meta'))).toBe('DNI 99000003 · AFA 20067');
+      expect(texto(el.querySelector('.cj-iniciales'))).toBe('PM');
+    });
+
+    // HU-096: la cabecera es la compartida con Deuda, con el jugador que la pantalla ya cargó.
+    it('usa la cabecera compartida con el jugador ya cargado, sin pedirlo dos veces', async () => {
+      const { el, servicio } = await crear();
+
+      expect(el.querySelector('app-cabecera-jugador .cj-tarjeta')).not.toBeNull();
+      expect(servicio.getJugador).toHaveBeenCalledTimes(1);
+    });
+
+    it('tiene un único h1 y es el nombre del jugador', async () => {
+      const { el } = await crear();
+
+      const h1 = el.querySelectorAll('h1');
+      expect(h1.length).toBe(1);
+      expect(texto(h1[0])).toBe('PRUEBA, MATIAS');
+    });
+
+    it('muestra el estado deportivo que informa el backend', async () => {
+      const { el } = await crear({ jugador: { ...JUGADOR, estadoDeportivo: 'solo_entrenamientos' } });
+
+      expect(texto(el.querySelector('.cj-estado'))).toContain('Solo entrenamientos');
+    });
+
+    it('mientras carga el jugador muestra Volver pero ni h1 ni iniciales', async () => {
+      const { el, fixture, component } = await crear();
+      component.jugador = null;
+      component.cargandoJugador = true;
+      fixture.debugElement.injector.get(ChangeDetectorRef).markForCheck();
+      fixture.detectChanges();
+
+      expect(el.querySelector('.cj-volver')).not.toBeNull();
+      expect(el.querySelector('h1')).toBeNull();
+      expect(el.querySelector('.cj-iniciales')).toBeNull();
+      expect(el.querySelector('app-cargando')).not.toBeNull();
     });
 
     it('muestra la sección "Historial de Pagos"', async () => {
@@ -170,7 +206,7 @@ describe('JugadorPerfil - historial de pagos', () => {
     it('el botón Volver regresa a Actividad y Movimientos', async () => {
       const { el, navigate } = await crear();
 
-      (el.querySelector('.back-button') as HTMLButtonElement).click();
+      (el.querySelector('.cj-volver') as HTMLButtonElement).click();
 
       expect(navigate).toHaveBeenCalledWith(['/admin/portal/actividad-movimientos']);
     });
@@ -452,19 +488,22 @@ describe('JugadorPerfil - historial de pagos', () => {
       const clases = Array.from(el.querySelectorAll('button')).map(
         (b) => b.className.split(' ')[0],
       );
-      const permitidas = ['back-button', 'pagination-button', 'profile-action', 'help-trigger', 'abono-anular'];
+      // "boton" es Volver de la cabecera compartida (.boton .boton-secundario .cj-volver).
+      const permitidas = ['boton', 'pagination-button', 'profile-action', 'help-trigger', 'abono-anular'];
+      expect(el.querySelectorAll('button.boton').length).toBe(1);
+      expect(el.querySelector('button.boton')!.classList).toContain('cj-volver');
       expect(clases.every((c) => permitidas.includes(c))).toBe(true);
       expect(el.querySelectorAll('.abono-anular').length).toBe(DIEZ_PERIODOS.length);
     });
 
     it('un jugador dado de baja muestra la fecha y ofrece Reactivar en vez de Dar de baja', async () => {
       const { el } = await crear({
-        jugador: { ...JUGADOR, fechaBaja: '2026-09-30T00:00:00' },
+        jugador: { ...JUGADOR, fechaBaja: '2026-09-30T00:00:00', estadoDeportivo: 'baja' },
         historialPorPagina: () => historial([]),
       });
 
-      expect(el.querySelector('.profile-baja')?.textContent).toContain('30/09/2026');
-      expect(el.querySelector('.profile-action')?.textContent?.trim()).toBe('Reactivar');
+      expect(texto(el.querySelector('.cj-estado'))).toContain('Dado de baja el 30/09/2026');
+      expect(el.querySelector('.cj-acciones .profile-action')?.textContent?.trim()).toBe('Reactivar');
     });
   });
 
@@ -480,14 +519,14 @@ describe('JugadorPerfil - historial de pagos', () => {
     it('abre el popup con el detalle del pago y sin llamar a la API', async () => {
       const { el, servicio } = await abrirAnulacion();
 
-      expect(texto(el.querySelector('.dialog-title'))).toBe('Anular pago');
+      expect(texto(el.querySelector('.ventana-titulo'))).toBe('Anular pago');
       expect(texto(el.querySelector('.anular-detalle'))).toContain('Septiembre 2026');
       expect(servicio.anularPago).not.toHaveBeenCalled();
     });
 
     it('no deja confirmar hasta que el motivo tenga al menos 5 caracteres', async () => {
       const { el, fixture, component } = await abrirAnulacion();
-      const confirmar = () => el.querySelector('.dialog-actions .button-danger') as HTMLButtonElement;
+      const confirmar = () => el.querySelector('.ventana-confirmar') as HTMLButtonElement;
 
       expect(confirmar().disabled).toBe(true);
 
@@ -501,21 +540,21 @@ describe('JugadorPerfil - historial de pagos', () => {
       component.motivoAnulacion = '  Pago duplicado  ';
       fixture.detectChanges();
 
-      (el.querySelector('.dialog-actions .button-danger') as HTMLButtonElement).click();
+      (el.querySelector('.ventana-confirmar') as HTMLButtonElement).click();
       await fixture.whenStable();
       fixture.detectChanges();
 
       expect(servicio.anularPago).toHaveBeenCalledWith(1, 'Pago duplicado');
-      expect(el.querySelector('.dialog')).toBeNull();
+      expect(el.querySelector('[role="dialog"]')).toBeNull();
     });
 
     it('Volver cierra el popup sin anular nada', async () => {
       const { el, fixture, servicio } = await abrirAnulacion();
 
-      (el.querySelector('.dialog-actions .button-ghost') as HTMLButtonElement).click();
+      (el.querySelector('.ventana-volver') as HTMLButtonElement).click();
       fixture.detectChanges();
 
-      expect(el.querySelector('.dialog')).toBeNull();
+      expect(el.querySelector('[role="dialog"]')).toBeNull();
       expect(servicio.anularPago).not.toHaveBeenCalled();
     });
   });
@@ -526,13 +565,89 @@ describe('JugadorPerfil - historial de pagos', () => {
       (el.querySelector('.profile-action-danger') as HTMLButtonElement).click();
       fixture.detectChanges();
 
-      expect(texto(el.querySelector('.dialog-title'))).toBe('Dar de baja');
+      expect(texto(el.querySelector('.ventana-titulo'))).toBe('Dar de baja');
       expect(component.fechaBaja).toBe(component.hoy);
 
-      (el.querySelector('.dialog-actions .button-danger') as HTMLButtonElement).click();
+      (el.querySelector('.ventana-confirmar') as HTMLButtonElement).click();
       await fixture.whenStable();
 
       expect(servicio.darDeBaja).toHaveBeenCalledWith(3, component.hoy);
+    });
+  });
+
+  // HU-094, corrección de QA: las tres confirmaciones de Perfil usan la ventana común.
+  describe('ventana común de confirmación', () => {
+    const ventana = (el: HTMLElement) => el.querySelector<HTMLElement>('[role="dialog"]');
+    const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+    it('Dar de baja es un diálogo modal con el título como etiqueta y tono de peligro', async () => {
+      const { el, fixture } = await crear();
+      (el.querySelector('.profile-action-danger') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      const dialogo = ventana(el)!;
+      expect(dialogo.getAttribute('aria-modal')).toBe('true');
+      expect(texto(document.getElementById(dialogo.getAttribute('aria-labelledby')!))).toBe('Dar de baja');
+      expect(dialogo.classList).toContain('ventana-peligro');
+      expect(el.querySelector('.ventana-confirmar')!.classList).toContain('es-peligro');
+      expect(texto(el.querySelector('.ventana-confirmar'))).toBe('Sí, dar de baja');
+    });
+
+    it('Anular pago va con tono de peligro', async () => {
+      const { el, fixture } = await crear({ historialPorPagina: () => historial([periodo('Septiembre 2026', 85000)]) });
+      (el.querySelector('.abono-anular') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(ventana(el)!.classList).toContain('ventana-peligro');
+      expect(el.querySelector('.ventana-confirmar')!.classList).toContain('es-peligro');
+      expect(texto(el.querySelector('.ventana-confirmar'))).toBe('Sí, anular pago');
+    });
+
+    it('Reactivar va con el tono principal, no de peligro', async () => {
+      const { el, fixture } = await crear({
+        jugador: { ...JUGADOR, fechaBaja: '2026-09-30T00:00:00' },
+        historialPorPagina: () => historial([]),
+      });
+      (el.querySelector('.profile-action') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(texto(el.querySelector('.ventana-titulo'))).toBe('Reactivar jugador');
+      expect(ventana(el)!.classList).not.toContain('ventana-peligro');
+      expect(el.querySelector('.ventana-confirmar')!.classList).not.toContain('es-peligro');
+      expect(texto(el.querySelector('.ventana-confirmar'))).toBe('Sí, reactivar');
+    });
+
+    it('se cierra con Esc y con la cruz sin grabar nada', async () => {
+      const { el, fixture, servicio } = await crear();
+
+      (el.querySelector('.profile-action-danger') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      escape();
+      fixture.detectChanges();
+      expect(ventana(el)).toBeNull();
+
+      (el.querySelector('.profile-action-danger') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      (el.querySelector('.ventana-cerrar') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(ventana(el)).toBeNull();
+
+      expect(servicio.darDeBaja).not.toHaveBeenCalled();
+    });
+
+    it('no se cierra mientras la operación está en curso', async () => {
+      const { el, fixture, component } = await crear();
+      (el.querySelector('.profile-action-danger') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      component.procesando = true;
+      fixture.detectChanges();
+
+      escape();
+      (el.querySelector('.ventana-cerrar') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(ventana(el)).not.toBeNull();
+      expect(texto(el.querySelector('.ventana-confirmar'))).toBe('Dando de baja…');
     });
   });
 });

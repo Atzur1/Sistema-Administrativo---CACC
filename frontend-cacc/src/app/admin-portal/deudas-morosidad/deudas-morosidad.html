@@ -13,7 +13,7 @@
     </span>
 
     <div class="header-text">
-      <h1 class="header-title">Deudas y Morosidad</h1>
+      <h1 class="header-title">{{ tituloPantalla }}</h1>
       <span class="header-subtitle">Control de jugadores con cuotas impagas · Temporada 2026</span>
     </div>
 
@@ -28,6 +28,39 @@
   </header>
   <div class="header-divider"></div>
 
+  <!-- ===== BARRA DE FILTROS (compartida, HU-097/HU-102) =====
+       A ancho completo, antes de los paneles. Filtra "Lista de deudores" y "Jugadores inhabilitados"; la categoría
+       también acota las métricas del encabezado. "Deuda por categoría" tiene su propio período y no cambia. -->
+  <article class="panel panel-filtros">
+    <app-filter-bar etiqueta="Filtros de la lista de deudores" textoBusqueda="Buscar por nombre o DNI…"
+                    [busqueda]="busqueda" (busquedaChange)="onBusquedaChange($event)"
+                    [filtrosActivos]="filtrosActivos" (quitarFiltro)="quitarFiltro($event)"
+                    (limpiar)="limpiarFiltros()">
+      <div class="field filter-control">
+        <label class="field-label" for="filtro-categoria-deudores">Categoría</label>
+        <app-custom-select id="filtro-categoria-deudores" [options]="categoriaOptions" placeholder="Todas las categorías"
+                           [(ngModel)]="selectedCategoria"
+                           (ngModelChange)="onFiltrosChange()"></app-custom-select>
+      </div>
+
+      <div class="field filter-control">
+        <label class="field-label" for="filtro-estado-deudores">Estado</label>
+        <app-custom-select id="filtro-estado-deudores" [options]="estadoOptions" placeholder="Todos los estados"
+                           [(ngModel)]="selectedEstado"
+                           (ngModelChange)="onFiltrosChange()"></app-custom-select>
+      </div>
+
+      <div class="field filter-control">
+        <label class="field-label" for="filtro-situacion-deudores">Jugadores</label>
+        <app-custom-select id="filtro-situacion-deudores" [options]="situacionOptions" placeholder="Activos y dados de baja"
+                           [(ngModel)]="selectedSituacion"
+                           (ngModelChange)="onFiltrosChange()"></app-custom-select>
+      </div>
+
+      <span class="filter-scope" filterBarNote>Filtra la Lista de deudores y Jugadores inhabilitados. La categoría también acota las métricas de arriba; "Deuda por categoría" no cambia.</span>
+    </app-filter-bar>
+  </article>
+
   <!-- ===== MAIN GRID ===== -->
   <section class="main-grid">
 
@@ -40,75 +73,8 @@
             <span class="panel-subtitle">Buscá y filtrá entre todos los jugadores con cuotas impagas</span>
           </div>
 
-          <!-- HU-021: exporta la lista respetando el filtro de categoría activo -->
-          <div class="export-wrap">
-            <button type="button" class="boton boton-principal" (click)="toggleExportMenu()" [disabled]="exportando"
-                    [class.en-curso]="exportando" [attr.aria-busy]="exportando"
-                    [attr.aria-expanded]="exportMenuOpen">
-              <svg class="export-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                <polyline points="7 10 12 15 17 10"></polyline>
-                <line x1="12" y1="15" x2="12" y2="3"></line>
-              </svg>
-              {{ exportando ? 'Generando…' : 'Exportar Reporte' }}
-              <svg class="export-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                   stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="6 9 12 15 18 9"></polyline>
-              </svg>
-            </button>
-
-            @if (exportMenuOpen) {
-              <ul class="export-menu">
-                <li>
-                  <button type="button" (click)="exportarDeudores('pdf')">
-                    <span class="export-menu-label">PDF</span>
-                    <span class="export-menu-hint">Planilla imprimible</span>
-                  </button>
-                </li>
-                <li>
-                  <button type="button" (click)="exportarDeudores('csv')">
-                    <span class="export-menu-label">CSV</span>
-                    <span class="export-menu-hint">Se abre en Excel</span>
-                  </button>
-                </li>
-              </ul>
-            }
-          </div>
-        </div>
-
-        <div class="filter-row">
-          <div class="search-control">
-            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-            <input type="text" placeholder="Buscar por nombre o DNI…"
-                   [(ngModel)]="busqueda" (ngModelChange)="onFiltrosChange()" />
-          </div>
-
-          <div class="filter-control">
-            <app-custom-select [options]="categoriaOptions" placeholder="Todas las categorías"
-                                [(ngModel)]="selectedCategoria"
-                                (ngModelChange)="onFiltrosChange()"></app-custom-select>
-          </div>
-
-          <div class="filter-control">
-            <app-custom-select [options]="estadoOptions" placeholder="Todos los estados"
-                                [(ngModel)]="selectedEstado"
-                                (ngModelChange)="onFiltrosChange()"></app-custom-select>
-          </div>
-
-          <div class="filter-control">
-            <app-custom-select [options]="situacionOptions" placeholder="Activos y dados de baja"
-                                [(ngModel)]="selectedSituacion"
-                                (ngModelChange)="onFiltrosChange()"></app-custom-select>
-          </div>
-
-          @if (hayFiltrosActivos) {
-            <button type="button" class="boton boton-fantasma clear-filter-btn" (click)="limpiarFiltros()">Limpiar filtros</button>
-          }
+          <!-- HU-021: exporta la lista respetando el filtro de categoría activo (menú compartido, HU-097) -->
+          <app-report-export-menu tipo="deudores" [idCategoria]="idCategoriaActivo" [enCurso]="exportando" (exportar)="exportarDeudores($event)" />
         </div>
 
         @if (!cargando) {
@@ -145,7 +111,7 @@
             </thead>
             <tbody>
               @for (debtor of debtors; track debtor.rank) {
-                <tr class="row-clickable" (click)="irADeuda(debtor.idJugador)">
+                <tr class="row-clickable" tabindex="0" (click)="irADeuda(debtor.idJugador)" (keydown.enter)="irADeuda(debtor.idJugador)">
                   <td class="col-rank">
                     <span class="rank-badge" [class.rank-top]="isTopRank(debtor.rank)">
                       {{ debtor.rank }}
@@ -194,7 +160,11 @@
 
                 <div class="suspended-info">
                   <span class="suspended-name">{{ player.player }}</span>
-                  <span class="suspended-detail">{{ player.detail }}</span>
+                  <span class="suspended-detail">
+                    {{ player.category }}
+                    <!-- Lo urgente (cuotas vencidas) lleva texto y la etiqueta de peligro; el resto del panel es neutro -->
+                    <span class="etiqueta-estado tono-peligro">{{ player.overdue }}</span>
+                  </span>
                 </div>
 
                 <span class="suspended-amount">{{ player.amount }}</span>

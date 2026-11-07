@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { ChangeDetectorRef, Component, NgZone, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, NgZone, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { API_BASE_URL } from '../../services/api-url';
 import { AuthService } from '../../services/auth';
@@ -9,6 +9,9 @@ import { CustomDatepicker } from '../../shared/custom-datepicker/custom-datepick
 import { Cargando } from '../../shared/cargando/cargando';
 import { EstadoVacio } from '../../shared/estado-vacio/estado-vacio';
 import { Ventana } from '../../shared/ventana/ventana';
+import { ActiveFilter, ActiveFiltersCache, FilterBar } from '../../shared/filter-bar/filter-bar';
+import { LatestRequest } from '../../shared/latest-request';
+import { SECCIONES as SECCIONES_PORTAL } from '../secciones';
 
 interface AuditEvent {
   id: number;
@@ -26,6 +29,9 @@ interface AuditEvent {
   // Los nombres de lo que el evento menciona solo por número, como "tipo:número" -> texto (por ejemplo
   // "jugador:3" -> "PRUEBA, NICOLAS (DNI 99000001)"). Lo que ya no existe en la base no figura.
   references?: Record<string, string>;
+  // HU-055: el sistema que hizo el pedido ("PortalDeportivo" por la API de integración, "PortalAdministrativo" por este
+  // portal). NULL: no pasó por la API del Portal Administrativo o es un evento anterior a HU-055.
+  sourceSystem?: string | null;
 }
 
 interface AuditResponse {
@@ -74,7 +80,8 @@ const SECCIONES: Record<string, string> = {
   JUGADORES_DESCUENTOS: 'Beneficio de jugador',
   JUGADORES: 'Ficha de jugador',
   PERSONA: 'Datos personales',
-  USUARIO: 'Cuenta administrativa',
+  // HU-105: el trigger de USUARIOS graba la sección como 'USUARIOS' (con 'USUARIO' el filtro no encontraba nada).
+  USUARIOS: 'Cuenta administrativa',
   CATEGORIAS: 'División',
   TIPO_DESCUENTO: 'Tipo de beneficio',
   TOKEN_ACCESO_CUENTA: 'Acceso a cuenta',
@@ -153,15 +160,21 @@ type Datos = Record<string, unknown>;
 @Component({
   selector: 'app-auditoria',
   standalone: true,
-  imports: [CommonModule, FormsModule, CustomSelect, CustomDatepicker, Ventana, Cargando, EstadoVacio],
+  imports: [CommonModule, FormsModule, CustomSelect, CustomDatepicker, Ventana, Cargando, EstadoVacio, FilterBar],
   templateUrl: './auditoria.html',
   styleUrl: './auditoria.css',
 })
 export class Auditoria {
+  // Nombre oficial de la sección (HU-103): el mismo del menú lateral y de la barra superior.
+  readonly tituloPantalla = SECCIONES_PORTAL['auditoria'];
+
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
   private readonly ngZone = inject(NgZone);
   private readonly cdr = inject(ChangeDetectorRef);
+
+  // HU-097: solo vale la respuesta de la última búsqueda; una nueva cancela la anterior.
+  private readonly consulta = new LatestRequest();
 
   readonly pageSize = 50;
   // Sin la entrada "Todas las acciones": el placeholder de app-custom-select
@@ -212,8 +225,6 @@ export class Auditoria {
   detalleActual: DetalleEvento | null = null;
   mostrarIguales = false;
 
-  private temporizadorBusqueda: ReturnType<typeof setTimeout> | undefined;
-
   get pages(): number {
     return Math.max(1, Math.ceil(this.total / this.pageSize));
   }
@@ -227,6 +238,7 @@ export class Auditoria {
   }
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => this.consulta.cancel());
     this.search(1);
   }
 
@@ -245,15 +257,14 @@ export class Auditoria {
   }
 
   // Los filtros se aplican solos: no hay que apretar "Aplicar". Los de elegir (fechas, sección, tipo) buscan al
-  // instante; el de texto espera un instante a que termine de escribir.
+  // instante; el de texto espera a que se termine de escribir (la espera la hace la barra de filtros, HU-097).
   buscarAhora(): void {
-    clearTimeout(this.temporizadorBusqueda);
     this.search(1);
   }
 
-  buscarAlEscribir(): void {
-    clearTimeout(this.temporizadorBusqueda);
-    this.temporizadorBusqueda = setTimeout(() => this.search(1), 400);
+  buscarPersona(texto: string): void {
+    this.email = texto;
+    this.search(1);
   }
 
   // "Hoy", "Últimos 7 días", etc. Elegir el que ya está puesto lo quita.
@@ -283,13 +294,20 @@ export class Auditoria {
     return lista;
   }
 
+  // Los mismos filtros, en el formato de la barra compartida (HU-097).
+  private readonly filtrosBarraCache = new ActiveFiltersCache();
+  get filtrosBarra(): ActiveFilter[] {
+    return this.filtrosBarraCache.get(this.filtrosActivos.map((f) => ({ key: f.clave, label: f.etiqueta })));
+  }
+
   // Cuántos de los filtros de "Más filtros" están puestos (para el número del botón).
   get cantidadMasFiltros(): number {
     return [this.from, this.to, this.entity, this.action].filter(Boolean).length;
   }
 
-  quitarFiltro(clave: FiltroActivo['clave']): void {
-    this[clave] = '';
+  quitarFiltro(clave: string): void {
+    if (!['email', 'from', 'to', 'entity', 'action'].includes(clave)) return;
+    this[clave as FiltroActivo['clave']] = '';
     this.buscarAhora();
   }
 
@@ -313,12 +331,12 @@ export class Auditoria {
     if (this.entity.trim()) params = params.set('entidad', this.entity.trim());
     if (this.action) params = params.set('accion', this.action);
 
-    this.http
-      .get<AuditResponse>(`${API_BASE_URL}/auditoria/cambios`, {
+    this.consulta.run(
+      this.http.get<AuditResponse>(`${API_BASE_URL}/auditoria/cambios`, {
         params,
         headers: { Authorization: `Bearer ${this.auth.getToken() ?? ''}` },
-      })
-      .subscribe({
+      }),
+      {
         // ngZone.run() + cdr.detectChanges(): la respuesta de HttpClient no dispara
         // detección de cambios sola en este proyecto (mismo problema documentado en
         // login.ts) — sin esto, loading/items quedan actualizados por dentro pero la
@@ -436,7 +454,8 @@ export class Auditoria {
         if (cambio('activo') && !siNo(despues?.['activo'])) return `Canceló ${cuyo}`;
         return `Modificó ${cuyo}`;
       }
-      case 'USUARIO': {
+      case 'USUARIO':
+      case 'USUARIOS': {
         const cuenta = quien ? `la cuenta de ${quien}` : 'una cuenta';
         if (item.action === 'INSERT') return quien ? `Creó la cuenta de ${quien}` : 'Creó una cuenta administrativa';
         if (cambio('credencialActualizada') || cambio('activacionPendiente')) {
@@ -493,6 +512,7 @@ export class Auditoria {
       case 'PERSONA':
         return nombre('persona', item.entityId);
       case 'USUARIO':
+      case 'USUARIOS':
         return nombre('usuario', item.entityId);
       case 'CATEGORIAS':
         return nombre('categoria', item.entityId);
@@ -536,6 +556,21 @@ export class Auditoria {
     return [event.userEmail || 'Usuario no identificado', event.userDni ? `DNI ${event.userDni}` : '']
       .filter(Boolean)
       .join(' · ');
+  }
+
+  // Desde qué sistema se hizo. Sin origen registrado no se inventa uno.
+  private static readonly ORIGENES: Record<string, string> = {
+    PortalDeportivo: 'Portal Deportivo (integración)',
+    PortalAdministrativo: 'Portal Administrativo',
+  };
+
+  origen(event: AuditEvent): string | null {
+    return event.sourceSystem ? (Auditoria.ORIGENES[event.sourceSystem] ?? event.sourceSystem) : null;
+  }
+
+  // En la lista solo se marca lo que llegó de otro sistema: lo hecho desde este portal es lo habitual.
+  vinoDeOtroSistema(event: AuditEvent): boolean {
+    return !!event.sourceSystem && event.sourceSystem !== 'PortalAdministrativo';
   }
 
   iniciales(event: AuditEvent): string {
