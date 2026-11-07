@@ -71,10 +71,12 @@ Frontend y backend se ejecutan y compilan por separado; el repositorio no usa un
 
 ## Requisitos
 
-- .NET SDK **9.0.317** o posterior compatible con `global.json`.
+- .NET SDK **10.0.100** o posterior compatible con `global.json` (`latestFeature`), y runtime **ASP.NET Core 9.0** para ejecutar los proyectos `net9.0`.
 - Node.js compatible con Angular 22 y npm **11.17.0**.
 - SQL Server con la base de datos del club preparada.
 - Para activar cuentas y restablecer contraseñas: un servidor SMTP configurado.
+
+Instalación completa: [Manual Técnico](docs/Manual-Tecnico-CACC.md). Operación de la canalización: [CI/CD de ApiGestion](docs/CI-CD-ApiGestion.md).
 
 ## Puesta en marcha
 
@@ -90,6 +92,7 @@ Configuraciones necesarias:
 | `Jwt:Key` | Clave secreta de al menos 32 bytes; no uses la clave de ejemplo. |
 | `Jwt:Issuer` y `Jwt:Audience` | Emisor y audiencia de los tokens. |
 | `Cors:AllowedOrigins` | Orígenes desde los que se permitirá acceder a la API. En desarrollo: `http://localhost:4200`. |
+| `Integracion:ClienteDeportivo:Clave` | Credencial aleatoria de al menos 32 bytes, requerida al arrancar en todos los entornos; solo la usa el backend Deportivo. |
 | `Email:*` | Servidor SMTP, credenciales, remitente y URL pública del frontend para enlaces de acceso. |
 | `ForwardedHeaders:Enabled` | `true` solo si la API corre detrás de un proxy (Railway, un balanceador, IIS con ARR). Así ve la IP real de cada usuario (límite de intentos de login) y sabe que el pedido llegó por HTTPS. No activarlo si la API está expuesta directamente. Solo se aceptan esos headers de `ForwardedHeaders:KnownProxies` / `KnownNetworks` (por defecto, loopback y redes privadas). |
 | HTTPS | Fuera de Development la API rechaza (403) los pedidos que no llegan por HTTPS. `Seguridad:PermitirHttpSinTls=true` solo para probar en la propia máquina. |
@@ -110,7 +113,7 @@ Agregá del mismo modo las claves `Email:*` y `Cors:AllowedOrigins` que necesite
 
 ### 2. Preparar la base de datos
 
-La carpeta [`database/`](database/) contiene scripts incrementales para una base existente; **no** incluye un instalador completo del esquema inicial ni un ejecutor automático de migraciones. Revisá cada script y aplicalo manualmente sobre la base correcta, en coordinación con quien administre SQL Server. No ejecutes scripts directamente sobre una base con datos reales sin respaldo.
+Para una base nueva usá [`database/esquema/ClubCamioneros_unificada_crear_base.sql`](database/esquema/ClubCamioneros_unificada_crear_base.sql): crea `ClubCamionerosUnificadaV2`, la estructura y los catálogos, sin cuentas ni datos de personas. El esquema anterior `ClubCamioneros_crear_base.sql` es incompatible con esta revisión. Aplicá después las migraciones pendientes con el ejecutor de la API y una conexión administradora temporal; en Development se ejecutan por defecto al iniciar. Para producción usá el modo `DatabaseMigrations:SoloMigrar=true`, y mantené las migraciones deshabilitadas en la ejecución normal. El alta controlada del primer SuperAdmin de producción está pendiente de definir; el bloque comentado del esquema unificado es solo para pruebas. Ver el [Manual Técnico](docs/Manual-Tecnico-CACC.md).
 
 El backend usa ADO.NET; no utiliza Entity Framework ni `dotnet ef`.
 
@@ -130,7 +133,7 @@ En otra terminal:
 
 ```bash
 cd frontend-cacc
-npm install
+npm ci
 npm start
 ```
 
@@ -152,7 +155,7 @@ npm test
 
 ## Scripts de base de datos
 
-Los scripts versionados están en [`database/`](database/). Reflejan cambios de esquema y datos necesarios para las funcionalidades incorporadas. Como no hay un sistema que registre automáticamente cuáles ya se aplicaron, mantené un registro de ejecución por entorno y verificá el contenido antes de aplicarlos.
+El esquema inicial y las instrucciones están en [`database/`](database/). El ejecutor de la API incorpora `database/migrations/` y registra nombre y hash de cada migración en `dbo.__CaccMigraciones`. No edites migraciones ya aplicadas ni ejecutes indiscriminadamente los scripts históricos de la raíz. Respaldá y verificá el entorno antes de cada actualización.
 
 ## Seguridad y despliegue
 

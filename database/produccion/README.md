@@ -16,12 +16,14 @@ Con `cacc_api`, aunque alguien consiga ejecutar SQL a través de la API (un erro
 
 Requisitos: SQL Server 2017 o superior (las migraciones usan `STRING_AGG`), acceso con la cuenta administradora y la configuración de la API lista (ver el paso 5).
 
-1. **Crear la base.** Con la cuenta administradora, ejecutá `database/esquema/ClubCamioneros_crear_base.sql`. Si la base de producción va a tener otro nombre, cambiá `ClubCamionerosCACC` en las líneas `CREATE DATABASE` y `USE`.
+1. **Crear la base.** Con la cuenta administradora, ejecutá `database/esquema/ClubCamioneros_unificada_crear_base.sql`. Crea `ClubCamionerosUnificadaV2` con estructura y catálogos, sin personas ni cuentas. El esquema anterior es incompatible. Si la base de producción va a tener otro nombre, prepará una copia controlada y cambiá `ClubCamionerosUnificadaV2` en las líneas `CREATE DATABASE` y `USE`.
 2. **Aplicar las migraciones.** Desde la carpeta publicada de la API, con la cuenta administradora:
 
    ```powershell
-   dotnet ApiGestion.dll --DatabaseMigrations:SoloMigrar=true --ConnectionStrings:ConexionMigraciones="Server=<servidor>;Database=<base>;User Id=<admin>;Password=<contraseña admin>;TrustServerCertificate=True;"
+   dotnet ApiGestion.dll --DatabaseMigrations:SoloMigrar=true
    ```
+
+   Proveé `ConnectionStrings__ConexionMigraciones` mediante el gestor de secretos del proceso temporal; no incluyas contraseñas en los argumentos. Usá `Encrypt=True;TrustServerCertificate=False` y un certificado confiable. Retirá la conexión administradora al terminar.
 
    Aplica las migraciones pendientes y termina, sin levantar la API. Necesita la misma configuración que la API (por ejemplo, `Jwt:*` e `Integracion:ClienteDeportivo:Clave`), porque se valida al arrancar.
 3. **Crear el usuario técnico y sus permisos.** Con la cuenta administradora, en este orden:
@@ -47,9 +49,9 @@ Requisitos: SQL Server 2017 o superior (las migraciones usan `STRING_AGG`), acce
    backend del Deportivo tiene que usar `https://` en `AdministrativoApi:BaseUrl`. `Seguridad__PermitirHttpSinTls=true`
    lo desactiva, solo para probar un contenedor en la propia máquina.
 
-   No configures `DatabaseMigrations__Enabled`: fuera de desarrollo, la API no migra sola, y con `cacc_api` no podría.
+   Configurá `DatabaseMigrations__Enabled=false` y `DatabaseMigrations__SoloMigrar=false` en el proceso normal. Fuera de desarrollo no migra por defecto, y `cacc_api` no tiene permisos de estructura.
 6. **Arrancar la API** y revisar el log: no tiene que aparecer la advertencia *"La API está conectada a SQL Server con un usuario que puede borrar la auditoría"*.
-7. **Primer SuperAdmin.** En `ClubCamioneros_crear_base.sql` hay un bloque opcional al final: se carga la cuenta **sin contraseña**, con el DNI y un correo real. Después, desde la pantalla de ingreso, "¿Olvidaste tu contraseña?" con ese DNI. El enlace llega por correo (requiere el SMTP del paso 5).
+7. **Primer SuperAdmin.** El esquema unificado declara pendiente de definir el aprovisionamiento controlado de producción. Acordá el procedimiento y la identidad autorizada antes de habilitar el servicio. El bloque comentado al final de ese esquema es **solo para pruebas** y no constituye el procedimiento productivo aprobado. La configuración `Security:SuperAdminEmail` no crea cuentas. Ver el [Manual Técnico](../../docs/Manual-Tecnico-CACC.md).
 
 ## 3. En cada actualización
 
@@ -73,7 +75,7 @@ Las migraciones se aplican de a una, cada una en su propia transacción: si una 
 - **No** editar, renombrar ni borrar una migración ya aplicada, ni modificar la tabla `__CaccMigraciones`. Cada cambio va en una migración nueva.
 - **No** borrar ni modificar filas de `AUDITORIA_CAMBIOS` ni de `PAGOS_ANULADOS`.
 - **No** calcular a mano los ids de `PAGOS` ni de `JUGADORES` (`MAX + 1`): los asigna la base con las secuencias `SEQ_PAGOS` y `SEQ_JUGADORES`. Si el otro equipo escribe en esas tablas, tiene que hacer lo mismo.
-- **No** cargar contraseñas en `USUARIO.contrasenia`: el portal solo acepta contraseñas creadas con el enlace de activación o de recuperación.
+- **No** cargar contraseñas en `USUARIOS.contrasenia`: el portal solo acepta contraseñas creadas con el enlace de activación o de recuperación.
 - **No** corregir pagos ni deudas con SQL a mano: para eso están "Anular" (pagos) y la baja de jugadores, que dejan rastro.
 
 ## 6. Problemas frecuentes

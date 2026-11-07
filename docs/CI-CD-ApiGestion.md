@@ -2,21 +2,17 @@
 
 ## Estado comprobado y alcance
 
-Inspección del **5 de noviembre de 2026**, antes de estos cambios:
+### Integración funcional del 6 de noviembre de 2026
 
-- Proyecto GitLab **10**, rama predeterminada `dockerizacion`, commit `cb96c2c7` del 28 de octubre. La copia local trabaja en `FramD`; no se cambiaron ramas ni remotos.
-- No había `.gitlab-ci.yml`. El pipeline histórico **#372** muestra el distintivo **Auto DevOps**: `build`, `test` y `code_quality` quedaron pendientes por falta de runners; `container_scanning`, `secret_detection` y `semgrep-sast` se omitieron; Tests: **0**.
-- En la configuración actual, Auto DevOps está **desactivado**, CI configuration file está vacío y hay **0 runners** de proyecto/grupo/instancia y **0 variables CI/CD**. No es una discrepancia de tags con un runner existente.
-- La interfaz no ofrece Container Registry; su disponibilidad y las variables predefinidas `CI_REGISTRY*` **requieren confirmación del administrador**. Package Registry es otro servicio. La publicación falla explícitamente si faltan los datos del Container Registry.
-- GitLab informa Enterprise Edition **19.5.3-ee**. Algunos enlaces de badges/pipelines anuncian `http://gitlab.example.com` aunque el acceso utilizado es `https://git.icgb.com.ar`. Revisar `external_url`, DNS y URLs anunciadas a runners/registry; la causa del servidor no se comprobó. No desactivar TLS para sortearlo.
+El commit `53aaae4f479ef3ce812908ead1bd08b66592b4fe` integra por merge normal la aplicación de GitHub/FramD `7a6a8276eca09dc6bd9368bb38fbca76d4bca83b` sobre GitLab `962bd747c3ce26af7ac1ea97798573272378acc7`, conservando ambos historiales. API, frontend, librerías, pruebas y migraciones corresponden ahora a esa versión funcional. Se conserva sin cambios el pipeline, los scripts de entrega y el target Docker `ci-runtime` de GitLab. El único conflicto fue `.gitignore`: se conservaron ambas listas de exclusión, incluidos secretos locales, evidencias CI y bytecode Python.
 
-Esta integración agrega solamente CI/CD sobre `cb96c2c7` mediante un checkout aislado; no incorpora los commits posteriores de GitHub/FramD. La preparación no registra runners, configura secretos, ejecuta builds locales, publica imágenes ni despliega. API, frontend, permisos SQL y reglas de negocio no cambian. La subida inicial debe usar `git push -o ci.skip` para respetar la prohibición de ejecutar builds; activar CI requiere un paso operativo posterior explícito.
+La API integrada incluye HTTPS obligatorio, credencial de integración Deportivo y listas explícitas de proxies/redes confiables. Sus claves ya tienen efecto real; revisar los parámetros en el [Manual Técnico](Manual-Tecnico-CACC.md). La actualización del código **no aplica migraciones SQL ni despliega servicios**: esas operaciones siguen separadas.
 
-**Compatibilidad de la base GitLab:** `ApiGestion/Program.cs` en `cb96c2c7` es anterior al endurecimiento de transporte e integración que existe en FramD. No implementa `HttpsObligatorioMiddleware`, la validación de `Integracion__ClienteDeportivo__Clave` ni la lectura de listas explícitas `ForwardedHeaders__KnownProxies/KnownNetworks`: al habilitar forwarded headers borra las listas de confianza. Esta integración no modifica esa API. El aislamiento loopback/firewall y un proxy TLS confiable son requisitos efectivos; los flags de seguridad adicionales enviados por Compose no incorporan funciones que la API base no tiene. La actualización del código de seguridad corresponde a un cambio de aplicación separado.
+La publicación se realiza con `git push -o ci.skip`: no ejecuta compilaciones ni activa la canalización. No se modifican variables, runners, credenciales ni destinos en esta integración funcional. El primer pipeline real deberá validar build, pruebas .NET/frontend según su alcance, analyzers y scanners; las verificaciones locales sin build no sustituyen esos controles.
 
-### Avance de integración del 5 de noviembre de 2026
+### Configuración e infraestructura verificadas
 
-Después de la inspección inicial, se persistieron estas **seis variables reales en GitLab**; ya no están pendientes de configuración:
+La inspección inicial del 5 de noviembre encontró el proyecto GitLab 10, rama predeterminada `dockerizacion` y base `cb96c2c7`, sin runners ni variables. Auto DevOps quedó desactivado y se integró el pipeline propio mediante tres commits, hasta `962bd747`; el pipeline #381 quedó omitido. Después de esa inspección se persistieron estas **seis variables reales**, no credenciales:
 
 | Variable | Valor | Environment scope |
 |---|---|---|
@@ -27,11 +23,13 @@ Después de la inspección inicial, se persistieron estas **seis variables reale
 | `CACC_DEPLOY_ENABLED` | `false` | `*` |
 | `CACC_BACKEND_PORT` | `18080` | `staging` |
 
-`CACC_DEPLOY_ENABLED` está protegida. Estos valores no son credenciales y no crean runners ni habilitan despliegues. El dato histórico de cero variables de la inspección inicial corresponde al estado anterior a esta configuración.
+`CACC_DEPLOY_ENABLED` está protegida. Las etiquetas no crean runners y el flag no habilita despliegues.
 
-Estado de preparación fechado al 5 de noviembre: archivos listos para integrar mediante `push -o ci.skip`. Para confirmar la publicación, comprobar el último commit de `dockerizacion` en GitLab y su historial; la preparación local no acredita por sí sola una subida ni la ejecución de un pipeline. Las seis variables indicadas **ya se cargaron**; restan runners, disponibilidad del Container Registry, destino y secretos.
+En la preparación posterior de WSL se verificaron Ubuntu 22.04, Docker Desktop y GitLab Runner 19.5.2. El servicio Runner quedó detenido y sin perfiles registrados. La creación y persistencia de credenciales, el registro de runners y su activación siguen pendientes; no fueron autorizados como parte de esta integración de código. La propuesta DinD rootless requiere ajustar y validar el servicio del pipeline antes de usarla: el YAML actual conserva `docker:29.1.4-dind` y no coincide con la allowlist rootless propuesta.
 
-Continúan **cero runners registrados**; en el equipo inspeccionado no hay GitLab Runner instalado y el daemon Docker local no es accesible. Tampoco se informaron el servidor/usuario SSH ni la URL pública reales de despliegue: esas entradas, sus credenciales y el aprovisionamiento del destino siguen pendientes. El despliegue permanece deshabilitado y no se ejecutaron builds, publicación de imágenes ni despliegues.
+La interfaz inspeccionada de GitLab 19.5.3-ee no ofrecía Container Registry: su disponibilidad y `CI_REGISTRY*` requieren confirmación del administrador; Package Registry es otro servicio. Algunos enlaces anunciaban `http://gitlab.example.com` pese al acceso por `https://git.icgb.com.ar`: revisar configuración de URLs/DNS/TLS del servidor, sin desactivar su validación. No se ha comprobado la causa del servidor.
+
+No se informaron servidor/usuario SSH ni URL pública reales de despliegue. Siguen pendientes sus secretos y el aprovisionamiento del proxy/destino. El despliegue permanece deshabilitado; no se ejecutaron builds, publicación de imágenes, migraciones SQL ni despliegues.
 
 ## Flujo y archivos
 
@@ -150,6 +148,10 @@ Si la imagen ya no está local, un operador necesita autenticación temporal **r
 | SSH host key rechazada | Verificar cambio de host por canal confiable y actualizar File protegido; nunca `StrictHostKeyChecking=no`. |
 | Smoke401 sin Bearer, HTML, redirects o403 | Revisar proxy/autenticación/TLS; nginx `/healthz`200 no alcanza. |
 
+Verificación de esta integración funcional: **23 pruebas de scripts PASS**, 8.022 s, y sintaxis Bash de los tres scripts PASS. Se usaron los bytes LF del índice Git en un directorio temporal de pruebas y un alias local `python` hacia `python3`, para reproducir el checkout Linux sin cambiar configuración global. La primera ejecución sobre el checkout Windows falló por CRLF y falta de ese alias; no fue un fallo de aplicación. La API, frontend, librerías y SQL coinciden con `7a6a827` salvo el Dockerfile CI conservado. No se ejecutaron builds ni una suite .NET nueva.
+
+Las comprobaciones siguientes son **evidencia histórica del trabajo de CI/CD**, con su revisión y alcance; no se repitieron ni se atribuyen al nuevo código funcional:
+
 Verificaciones locales **sin build**, con evidencia en `.ci-local-results/` (ignorada por Git):
 
 | Verificación | Resultado |
@@ -168,4 +170,4 @@ La prueba inicial del harness, antes de imponer verificación de ejecutables fak
 
 ## Dictamen
 
-**PREPARADO en el repositorio local.** Están implementados el pipeline, los scripts y la documentación; las verificaciones locales sin build y las simulaciones de GitLab pasaron. Para activarlo faltan integrar estos archivos en GitLab, provisionar runners, confirmar Container Registry, cargar variables protegidas y preparar servidor/proxy. El primer pipeline real deberá confirmar compilación, pruebas Linux, baseline de calidad, scanners y despliegue. No se declara un despliegue completado ni un build validado.
+**CÓDIGO FUNCIONAL Y DOCUMENTACIÓN INTEGRADOS.** La aplicación actual y el CI/CD están unidos en el commit `53aaae4`, con historial conservado. El commit de documentación acompaña esa versión y la publicación utiliza `ci.skip`. Para activar la entrega faltan registrar runners, confirmar Container Registry, cargar secretos de despliegue y preparar servidor/proxy. La publicación usa un push normal a `dockerizacion`, sin reescribir su historial; se verifica la revisión remota después del push. El primer pipeline real deberá confirmar compilación, pruebas Linux, baseline de calidad, scanners y despliegue. No se declara un despliegue completado ni un build validado.
