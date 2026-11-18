@@ -1,173 +1,114 @@
-# CI/CD de ApiGestion en GitLab
+# CI/CD del Sistema CACC en GitLab
 
-## Estado comprobado y alcance
+## Contexto y alcance
 
-### Integración funcional del 6 de noviembre de 2026
+- **Repositorio**: `https://git.icgb.com.ar/fdiaz/cacc-unificacion`. Rama predeterminada: `dockerizacion`.
+- **Infraestructura** (correo de DevOps, EncodeLabs): ambiente de desarrollo compartido con Docker, Docker Compose y un runner de GitLab con tag **`Estudiantes`** (respetar mayúsculas). DevOps coordina los puertos de cada proyecto antes de publicar.
+- **Reglas del ambiente**: no subir contraseñas ni credenciales al repositorio y no ejecutar limpieza global de Docker (`docker system prune`, `docker image prune`, etc.) en el host compartido.
+- **Referencia de DevOps**: un job `deploy` con `tags: [Estudiantes]`, `resource_group: deploy`, `docker compose -p "$CI_PROJECT_PATH_SLUG" up -d --build` y `ps`, solo en la rama predeterminada. El pipeline de este repositorio parte de esa referencia y le agrega pruebas, validación de variables y smoke.
 
-El commit `53aaae4f479ef3ce812908ead1bd08b66592b4fe` integra por merge normal la aplicación de GitHub/FramD `7a6a8276eca09dc6bd9368bb38fbca76d4bca83b` sobre GitLab `962bd747c3ce26af7ac1ea97798573272378acc7`, conservando ambos historiales. API, frontend, librerías, pruebas y migraciones corresponden ahora a esa versión funcional. Se conserva sin cambios el pipeline, los scripts de entrega y el target Docker `ci-runtime` de GitLab. El único conflicto fue `.gitignore`: se conservaron ambas listas de exclusión, incluidos secretos locales, evidencias CI y bytecode Python.
+El flujo anterior (Container Registry, tres runners dedicados, DinD y despliegue por SSH a un servidor propio) se retiró porque no corresponde a la infraestructura provista. Puede recuperarse del historial de Git (commit `962bd74`) si en el futuro se cuenta con un servidor dedicado.
 
-La API integrada incluye HTTPS obligatorio, credencial de integración Deportivo y listas explícitas de proxies/redes confiables. Sus claves ya tienen efecto real; revisar los parámetros en el [Manual Técnico](Manual-Tecnico-CACC.md). La actualización del código **no aplica migraciones SQL ni despliega servicios**: esas operaciones siguen separadas.
+## Flujo del pipeline
 
-La publicación se realiza con `git push -o ci.skip`: no ejecuta compilaciones ni activa la canalización. No se modifican variables, runners, credenciales ni destinos en esta integración funcional. El primer pipeline real deberá validar build, pruebas .NET/frontend según su alcance, analyzers y scanners; las verificaciones locales sin build no sustituyen esos controles.
+| Stage | Job | Cuándo | Qué hace |
+|---|---|---|---|
+| `test` | `test_backend` | Cada push y MR | `.ci/run-backend-tests.sh` construye `.ci/tests.Dockerfile` (SDK 10 + runtimes 9), compila y ejecuta `dotnet test`, exporta TRX y JUnit a `artifacts/test-results/results/`. Falla si alguna prueba falla, pero publica el reporte igual. |
+| `test` | `test_ci_scripts` | Cada push y MR | Construye el stage `ci-scripts`: `sh -n` de todos los scripts y `unittest` de `.ci/tests` con un `docker` falso (no toca el daemon ni la red). |
+| `deploy` | `deploy_app` | **Manual**, solo en `dockerizacion` y con `CACC_DEPLOY_ENABLED=true` | `.ci/deploy-compose.sh`: valida variables sin imprimirlas, `docker compose -p "$CI_PROJECT_PATH_SLUG" config --quiet`, `up -d --build --remove-orphans` y `ps`. Espera a todos los jobs de `test`. `resource_group: deploy` impide dos despliegues simultáneos. |
+| `verify` | `smoke_app` | Después de `deploy_app` | `.ci/smoke-compose.sh`: desde el contenedor `frontend`, exige `/healthz` 200 y `/api/Categorias` **401 con `WWW-Authenticate: Bearer`**, con reintentos finitos. |
 
-### Configuración e infraestructura verificadas
+Decisiones de diseño:
 
-La inspección inicial del 5 de noviembre encontró el proyecto GitLab 10, rama predeterminada `dockerizacion` y base `cb96c2c7`, sin runners ni variables. Auto DevOps quedó desactivado y se integró el pipeline propio mediante tres commits, hasta `962bd747`; el pipeline #381 quedó omitido. Después de esa inspección se persistieron estas **seis variables reales**, no credenciales:
+- **Todo corre dentro de Docker.** El runner solo garantiza Docker y Compose, así que el SDK de .NET y Python viven en imágenes (`.ci/tests.Dockerfile`). Los jobs no declaran `image:` y solo usan el CLI de `docker`: funcionan igual si el runner es *shell* o *docker* con socket. Los scripts son POSIX `sh` (no requieren bash).
+- **Nada global en el host compartido.** Las imágenes de prueba llevan el tag `<slug>-backend-tests:<pipeline>` y el job las borra al terminar. Las imágenes desplegadas se nombran `<slug>-backend:desarrollo` y `<slug>-frontend:desarrollo` para no chocar con otros equipos. Ningún script ejecuta `prune` (lo verifican los tests).
+- **Sin pipelines duplicados**: si una rama tiene un MR abierto, solo corre el pipeline del MR.
+- **Pruebas SQL omitidas**: `CACC_TEST_DB` nunca se define en CI, así que las 173 pruebas de integración con base se saltean solas. Es un hueco conocido y se informa en el log, no se oculta.
 
-| Variable | Valor | Environment scope |
+## Variables CI/CD (Settings → CI/CD → Variables)
+
+Nunca escribir valores reales en el repositorio ni en esta guía. Las variables con secretos deben ser **Protected** y **Masked** (o *Masked and hidden*). La rama `dockerizacion` debe estar **protegida**; si no, las variables protegidas no llegan al job.
+
+| Variable | Obligatoria | Uso |
 |---|---|---|
-| `CACC_CI_RUNNER_TAG` | `cacc-ci` | `*` |
-| `CACC_IMAGE_RUNNER_TAG` | `cacc-image` | `*` |
-| `CACC_DEPLOY_RUNNER_TAG` | `cacc-deploy` | `*` |
-| `CACC_DEPLOY_ENVIRONMENT` | `staging` | `*` |
-| `CACC_DEPLOY_ENABLED` | `false` | `*` |
-| `CACC_BACKEND_PORT` | `18080` | `staging` |
+| `CACC_DEPLOY_ENABLED` | Sí, para desplegar | `true` habilita el botón de deploy. Por defecto `false`. |
+| `FRONTEND_PORT` | Sí | Puerto **asignado por DevOps**. El script no usa un valor por defecto para no ocupar un puerto de otro equipo. Rango 1024..65535. |
+| `FRONTEND_BIND` | No | IPv4 donde se publica el frontend. Por defecto `127.0.0.1` (solo local). DevOps indica si corresponde `0.0.0.0`. |
+| `SQL_CONNECTION_STRING` | Sí (secreto) | Cadena de la cuenta SQL **restringida** de la API, hacia un SQL Server alcanzable desde el host compartido. |
+| `JWT_KEY` | Sí (secreto) | Mínimo 32 caracteres aleatorios. |
+| `INTEGRACION_CLAVE_DEPORTIVO` | Sí (secreto) | Mínimo 32 caracteres aleatorios. |
+| `PUBLIC_URL` | Sí | URL pública del frontend (enlaces de correo). |
+| `DEPORTIVO_URL` | Sí | URL pública del portal Deportivo (se compila en el bundle). |
+| `PUBLIC_SCHEME` | No | `https` por defecto: nginx informa ese esquema a la API. La API rechaza HTTP (403), así que el smoke falla si el ambiente no tiene TLS delante. |
+| `JWT_ISSUER`, `JWT_AUDIENCE`, `SMTP_*` | No | Mismos nombres que `docker-compose.yml`. |
+| `CACC_SMOKE_ATTEMPTS`, `CACC_SMOKE_INTERVAL_SECONDS` | No | Reintentos del smoke (por defecto 12 y 5). |
 
-`CACC_DEPLOY_ENABLED` está protegida. Las etiquetas no crean runners y el flag no habilita despliegues.
+Las variables del flujo anterior (`CACC_DEPLOY_HOST`, `CACC_DEPLOY_USER`, `CACC_DEPLOY_SSH_KEY`, `CACC_DEPLOY_KNOWN_HOSTS`, `CACC_DEPLOY_ROOT`, `CACC_DEPLOY_ENV_FILE`, `CACC_PUBLIC_URL`, `CACC_*_RUNNER_TAG`, etc.) ya no se usan y pueden eliminarse.
 
-En la preparación posterior de WSL se verificaron Ubuntu 22.04, Docker Desktop y GitLab Runner 19.5.2. El servicio Runner quedó detenido y sin perfiles registrados. La creación y persistencia de credenciales, el registro de runners y su activación siguen pendientes; no fueron autorizados como parte de esta integración de código. La propuesta DinD rootless requiere ajustar y validar el servicio del pipeline antes de usarla: el YAML actual conserva `docker:29.1.4-dind` y no coincide con la allowlist rootless propuesta.
+## Activación paso a paso
 
-La interfaz inspeccionada de GitLab 19.5.3-ee no ofrecía Container Registry: su disponibilidad y `CI_REGISTRY*` requieren confirmación del administrador; Package Registry es otro servicio. Algunos enlaces anunciaban `http://gitlab.example.com` pese al acceso por `https://git.icgb.com.ar`: revisar configuración de URLs/DNS/TLS del servidor, sin desactivar su validación. No se ha comprobado la causa del servidor.
+1. Integrar estos cambios en `dockerizacion` mediante MR. El primer pipeline corre solo `test_backend` y `test_ci_scripts` (deploy deshabilitado).
+2. Revisar en **Build → Pipelines** que ambos jobs tomen el runner `Estudiantes` y terminen en verde. Revisar la pestaña **Tests** (reporte JUnit).
+3. Pedir a DevOps el puerto asignado y si el frontend se publica en `127.0.0.1` o `0.0.0.0`, y detrás de qué proxy/TLS.
+4. Confirmar un SQL Server alcanzable desde el host compartido, con esquema y migraciones aplicados por el procedimiento de `database/` (la API arranca con `DatabaseMigrations__Enabled=false`).
+5. Cargar las variables de la tabla y poner `CACC_DEPLOY_ENABLED=true`.
+6. En un pipeline nuevo de `dockerizacion`, ejecutar **`deploy_app`** con el botón manual. `smoke_app` corre a continuación.
+7. Si el smoke falla: `docker compose -p <slug> logs backend` (desde un job o con acceso que provea DevOps). Un smoke fallido **no** hace rollback automático.
 
-No se informaron servidor/usuario SSH ni URL pública reales de despliegue. Siguen pendientes sus secretos y el aprovisionamiento del proxy/destino. El despliegue permanece deshabilitado; no se ejecutaron builds, publicación de imágenes, migraciones SQL ni despliegues.
+## Rollback
 
-## Flujo y archivos
+`docker compose up --build` reconstruye desde el commit del pipeline. Para volver a una versión anterior: **re-ejecutar `deploy_app` en el pipeline del último commit bueno** (Build → Pipelines → ese pipeline), o revertir el commit en `dockerizacion` con un MR y desplegar el pipeline resultante. Re-ejecutar un deploy viejo requiere que en Settings → CI/CD → General pipelines esté habilitado *Allow job retries for rollback deployments*, porque *Prevent outdated deployment jobs* lo bloquea; si no se puede cambiar, usar el revert. El rollback no revierte datos ni esquema de SQL.
 
-`.gitlab-ci.yml` define:
-
-1. **build**: SDK 10 según `global.json`; restaura paquetes, compila API/tests Release una vez y publica con `--no-build`. Conserva binarios, `obj` y `artifacts/publish` por un día.
-2. **test**: instala explícitamente runtimes **.NET 9 y ASP.NET Core 9** mediante el [instalador oficial](https://learn.microsoft.com/dotnet/core/tools/dotnet-install-script), porque los proyectos apuntan a `net9.0`; también instala fontconfig/DejaVu para las pruebas PDF, igual que la imagen runtime. Restaura paquetes si falta caché y ejecuta `dotnet test --no-build --no-restore`. Elimina del proceso `CACC_TEST_DB` y `CACC_TEST_DB_DESCARTABLE`: las pruebas SQL se omiten deliberadamente. TRX y JUnit se conservan una semana; `.ci/trx_to_junit.py` falla ante resultados ausentes o inválidos.
-3. **test** también ejecuta pruebas funcionales de infraestructura y `code_quality`: `dotnet format analyzers ... --verify-no-changes --no-restore --severity warn`, con log. Este es el reemplazo del control legacy CodeClimate: cubre C# y referencias de la API; **no equivale a analizar el frontend ni produce un reporte GitLab Code Quality**. El baseline real queda pendiente del primer CI; no se garantiza que esté verde.
-4. **package**: `.ci/package.sh` crea y publica solamente `$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA`. El target `ci-runtime` de `ApiGestion/Dockerfile` empaqueta el artefacto probado; BuildKit omite el stage de compilación. El último target `runtime` conserva el funcionamiento del Dockerfile/Compose local. `.dockerignore` permite únicamente la carpeta de publicación adicional.
-5. **security**: templates oficiales [SAST](https://docs.gitlab.com/user/application_security/sast/), [Secret Detection](https://docs.gitlab.com/user/application_security/secret_detection/pipeline/) y [Container Scanning](https://docs.gitlab.com/user/application_security/container_scanning/). Semgrep y detección de secretos se ejecutan en ramas/MR; el escaneo de contenedor usa la imagen exacta del SHA. Los errores de ejecución son bloqueantes (`allow_failure: false`). **Un hallazgo no implica por sí solo exit distinto de cero en estos analizadores**: aceptación de vulnerabilidades y políticas de aprobación deben acordarse por separado; inspeccionar los reportes antes del despliegue manual.
-6. **deploy** manual: requiere flag explícito, rama predeterminada protegida y origen `push` o `web`; excluye tags y MR. No usa `needs`, por lo que espera TODOS los jobs anteriores, incluidos los de seguridad. `.ci/deploy.sh` valida entradas antes de SSH y transfiere Compose/script a una carpeta por SHA. `.ci/deploy-remote.sh` hace login temporal, pull y `up --no-build --no-deps backend`.
-7. **smoke**: solamente después de deploy exitoso. `.ci/smoke.py` consulta HTTPS con validación de certificado, sin redirecciones ni credenciales. Por defecto exige `/api/Categorias` **401 con challenge Bearer**, sin HTML; reintentos finitos y timeout. Una respuesta 200, 3xx, 403 o 5xx no sirve como éxito predeterminado. Endpoint alternativo: solo códigos 2xx con JSON o 401 Bearer.
-
-El smoke confirma contrato de transporte/proxy/API/autenticación: **no prueba DB, readiness completa ni SHA desplegado**. `/healthz` existente pertenece a nginx y no demuestra salud de la API. El bloqueo por entorno serializa los jobs deploy; el smoke posterior no mantiene ese bloqueo y puede observar un despliegue más reciente.
-
-Los templates de seguridad analizan los archivos aplicables del repositorio; no se elimina su cobertura del frontend. La verificación GitHub existente instala SDK 9 aunque `global.json` requiere SDK 10: discrepancia identificada, fuera de este cambio de GitLab.
-
-## Runners: contratos que debe crear el administrador
-
-| Tag por defecto | Variable que lo cambia | Requisito |
-|---|---|---|
-| `cacc-ci` | `CACC_CI_RUNNER_TAG` | Docker executor Linux **sin privilegios**; acceso TLS a GitLab, NuGet, Microsoft y registry de analizadores. |
-| `cacc-image` | `CACC_IMAGE_RUNNER_TAG` | Runner **dedicado y aislado** para Docker-in-Docker TLS; Docker executor con privilegios y volumen compartido `/certs/client`. Sin socket Docker del host, secretos de producción ni red de producción. Preferir máquinas efímeras, restringidas al proyecto. |
-| `cacc-deploy` | `CACC_DEPLOY_RUNNER_TAG` | Docker executor Linux **sin privilegios**, protegido; salida SSH al servidor y HTTPS al sitio público. Puede compartir infraestructura/tag con el primero si el administrador conserva el aislamiento y alcance protegido. |
-
-Estos tags son propuestas, **no runners ya instalados**. Registrar desde Settings → CI/CD → Runners con los tokens de creación del GitLab instalado, fuera del repositorio. Deshabilitar jobs sin tag cuando corresponda; comprobar alcance de proyecto, protección y capacidad antes de habilitar despliegue.
-
-Para el runner de imágenes, la configuración administrada debe permitir el servicio `docker:29.1.4-dind` y compartir sus certificados cliente con `docker:29.1.4-cli`. El pipeline fija puerto TLS **2376**, `DOCKER_TLS_VERIFY=1` y `/certs/client`; no habilita TCP2375. Referencia: [Docker-in-Docker con TLS](https://docs.gitlab.com/ci/docker/using_docker_build/#use-docker-in-docker-with-tls-enabled-in-the-docker-executor).
-
-DinD requiere privilegios: dedicarlo a tareas de imágenes y aislar cada job, especialmente en MR/código de ramas. BuildKit rootless reduce privilegios del daemon, pero requiere configuración de syscalls/seguridad del runner propio; no se eligió sin conocer ese host. No habilitar privilegios en los runners de test/deploy. Pipelines de forks no tienen garantizado acceso al registry de este proyecto.
-
-## Variables CI/CD
-
-Crear las variables necesarias en GitLab; nunca copiar valores reales a este documento. Los nombres `CI_*` de la tabla son predefinidos, no secretos manuales nuevos.
-
-| Variable | Uso / obligación | Tipo, protección y alcance |
-|---|---|---|
-| `CACC_CI_RUNNER_TAG`, `CACC_IMAGE_RUNNER_TAG`, `CACC_DEPLOY_RUNNER_TAG` | Opcionales: cambian contratos anteriores. | Variable normal, scope `*`. |
-| `CACC_DEPLOY_ENABLED` | `true` habilita la opción manual; default `false`. | Protegida, scope `*`: se evalúa en reglas antes de resolver entorno. |
-| `CACC_DEPLOY_ENVIRONMENT` | `staging` por defecto; minúsculas/letras/dígitos/guion, hasta 31 caracteres. | Variable normal, scope `*`; usar `production` en un pipeline expresamente elegido. |
-| `CACC_DEPLOY_HOST`, `CACC_DEPLOY_USER` | Obligatorios para deploy; hostname/IPv4 y usuario SSH seguro. | Protegidas; scope del entorno. Sin protocolo ni espacios. |
-| `CACC_DEPLOY_SSH_PORT` | Puerto SSH; default `22`. | Protegida; scope del entorno. |
-| `CACC_DEPLOY_ROOT` | Directorio absoluto del usuario deploy, ej. `/srv/cacc-api/staging`. | Protegida; scope del entorno. Sin espacios, `..`, symlinks administrados por terceros ni raíz `/`. |
-| `CACC_DEPLOY_ENV_FILE` | Archivo **ya existente en servidor**, ej. `/etc/cacc/staging.env`. | Protegida; scope del entorno. Contenido no se transfiere desde CI. |
-| `CACC_BACKEND_PORT` | Puerto loopback; default `18080`, rango1024..65535. | Scope del entorno; elegir puertos distintos si staging/production comparten host. |
-| `CACC_DEPLOY_SSH_KEY` | Clave privada SSH sin passphrase para cuenta dedicada. | GitLab **File**, protegida, scope del entorno. Masked/hidden si GitLab acepta formato; no forzar aplanando ni imprimiendo la clave. |
-| `CACC_DEPLOY_KNOWN_HOSTS` | Host key verificada por un canal confiable; formato OpenSSH. | GitLab **File**, protegida, scope del entorno. Para puerto distinto22 usar entrada `[host]:puerto`. No generarla aceptando ciegamente la red del job. |
-| `CACC_PUBLIC_URL` | Origen HTTPS público obligatorio para deploy/smoke. | Protegida; scope del entorno. Sin credenciales, query ni fragmento. |
-| `CACC_SMOKE_URL`, `CACC_SMOKE_EXPECTED_STATUS` | Opcionales; default `CACC_PUBLIC_URL/api/Categorias` y `401`. Endpoint alternativo200 debe devolver JSON. | Scope del entorno; sin tokens en URL. |
-| `CACC_SMOKE_ATTEMPTS`, `CACC_SMOKE_TIMEOUT_SECONDS`, `CACC_SMOKE_INTERVAL_SECONDS` | Defaults12,10,5; límites60,60,60; attempts/timeout mínimo1. | Variable normal; scope del entorno. |
-| `CI_REGISTRY`, `CI_REGISTRY_IMAGE`, `CI_REGISTRY_USER`, `CI_REGISTRY_PASSWORD` | Obligatorios para package/scan; dependen de Container Registry operativo. | Predefinidas por GitLab; contraseña enmascarada por plataforma, nunca publicarla como artifact. |
-| `CI_JOB_TOKEN` | Pull en servidor durante deploy; el token del job actual. | Predefinida/enmascarada. Solo via stdin SSH; login en directorio temporal eliminado al terminar. |
-
-No configurar `CACC_TEST_DB*` para este pipeline: no tiene una base de integración descartable aprovisionada. La omisión se informa, no se reemplaza por resultados inventados. No usar variables para desactivar scanners; mantener sus reportes accesibles al responsable del despliegue.
-
-## Preparar servidor y proxy antes de activar
-
-El destino de `.ci/compose.backend.yml` es un **stack backend independiente**, llamado `cacc-api-staging` o `cacc-api-production`. No reemplaza automáticamente el servicio `backend:8080` del `docker-compose.yml` de desarrollo: el nginx de ese frontend seguirá apuntando a su contenedor anterior hasta integrar explícitamente el enrutamiento.
-
-El administrador debe provisionar Linux con Bash, Docker/Compose, `stat`, permisos del usuario deploy para administrar ese stack, carpeta de releases y archivo de entorno regular con modo **600 o400**. Acceso a Docker equivale a control del host: usar una máquina/cuenta dedicada. Proteger firewall: SSH solo desde runner, HTTPS público en proxy, puerto backend exclusivamente **127.0.0.1** y SQL solo desde la red autorizada. Verificar backup y migraciones previamente, por procedimiento separado con cuenta autorizada; la API utiliza la cuenta SQL restringida.
-
-El archivo de servidor contiene variables ASP.NET (`ConnectionStrings__ConexionSQL`, `Jwt__Key`, `Jwt__Issuer`, `Jwt__Audience`, `Cors__AllowedOrigins__0`, `Email__PublicBaseUrl`, SMTP si corresponde). Usar claves fuertes y URLs reales HTTPS. `Integracion__ClienteDeportivo__Clave` y las listas `ForwardedHeaders__KnownProxies/KnownNetworks` pueden provisionarse para compatibilidad futura, pero **la API base cb96c2c7 no las aplica**. Antes de actualizar la aplicación, el puerto loopback y la exclusión de orígenes no confiables son imprescindibles. No incluir modo SoloMigrar ni desvíos de seguridad.
-
-Compose fija producción, escucha8080, `DatabaseMigrations__Enabled=false` y `DatabaseMigrations__SoloMigrar=false` incluso si el env file intentara sobrescribir esos flags. También fija `Seguridad__PermitirHttpSinTls=false` como compatibilidad futura; la API base ignora ese flag y emplea redirección HTTPS. El proxy debe terminar TLS y reemplazar `X-Forwarded-Proto` por `https`; bloquear el acceso directo no confiable al backend. No interpretar la configuración de Compose como validación de transporte dentro de esta versión de la API.
-
-En el proxy TLS **del host** que sirve el dominio público, integrar `/api/` con el nuevo puerto. Ejemplo dentro de un `server` HTTPS con certificado válido, conservando el frontend como corresponda:
-
-```nginx
-location /api/ {
-    proxy_pass http://127.0.0.1:18080;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $remote_addr;
-    proxy_set_header X-Forwarded-Proto $scheme;
-}
-```
-
-El `proxy_pass` sin barra final conserva `/api`. Este ejemplo requiere proxy en el host; dentro de otro contenedor, `127.0.0.1` apunta a ese contenedor, por lo que se debe diseñar una red/ruta explícita antes de activar. Verificar origen confiable observado en la API, TLS y respuesta401 Bearer desde el dominio público. No exponer8080 para evitar configurar el proxy.
-
-## Activación y operación
-
-1. Administrador confirma URLs anunciadas, habilita Container Registry con TLS y verifica acceso desde runners y servidor. Crea runners/tags anteriores. Protege rama predeterminada y entorno; restringe quién puede ejecutar despliegues.
-2. Aprovisiona servidor/proxy/env file y variables protegidas/File con scope correcto. Deja inicialmente `CACC_DEPLOY_ENABLED=false`.
-3. Integra estos archivos en la rama GitLab elegida mediante el flujo normal del equipo. En Pipeline Editor/CI Lint validar includes y grafo contra la versión instalada **sin ejecutar ni guardar desde una prueba de revisión**.
-4. Ejecuta CI sin despliegue: resolver todos los errores reales de build, tests, calidad y scanners. Revisar reportes, vulnerabilidades y omisionesSQL. Los artefactos vencen: si expiran antes de package, repetir pipeline; no empaquetar otra fuente.
-5. Para habilitar el botón, definir flag `true` en contexto protegido y crear un pipeline nuevo `push`/`web` sobre default protegida. Elegir entorno y puerto correctos antes de iniciar. El botón manual es bloqueante, no despliega automáticamente.
-6. Responsable revisa resultados y ejecuta `deploy_backend`. SSH verifica host keys, publica solo archivos de release y descarga la imagen SHA mediante credenciales temporales. Ningún token queda como configuración Docker permanente.
-7. `smoke_backend` corre después. Si falla, revisar TLS, proxy, challenge Bearer, logs de contenedor y configuración. Un fallo de smoke **no hace rollback automático**; tampoco prueba que SQL esté operativo.
-
-## Rollback manual
-
-Conservar imágenes de SHA conocidas en el registry durante la ventana operativa. Las carpetas `$CACC_DEPLOY_ROOT/releases/<SHA>` conservan Compose/script. `current-image` registra el último `up` exitoso; `previous-image` conserva la imagen distinta anterior. Repetir el mismo SHA no borra esa referencia. Estos archivos no acreditan smoke aprobado.
-
-Un operador autorizado, en el servidor, obtiene la imagen anterior de los registros verificados y usa el Compose de su release. Ejemplo **sin credenciales**, reemplazando el SHA y registry de ejemplo por la referencia conocida:
-
-```bash
-export BACKEND_IMAGE=registry.example.org/grupo/cacc/backend:0123456789abcdef0123456789abcdef01234567
-export BACKEND_PORT=18080
-export CACC_SERVER_ENV_FILE=/etc/cacc/staging.env
-release=/srv/cacc-api/staging/releases/0123456789abcdef0123456789abcdef01234567
-docker compose --env-file /dev/null --project-name cacc-api-staging --file "$release/compose.backend.yml" config --quiet
-docker compose --env-file /dev/null --project-name cacc-api-staging --file "$release/compose.backend.yml" up -d --no-build --no-deps backend
-```
-
-Si la imagen ya no está local, un operador necesita autenticación temporal **read_registry** para hacer `pull`, usando `--password-stdin` y `DOCKER_CONFIG` temporal. El token de un job terminado no sirve como credencial persistente. Volver a verificar HTTPS/401 Bearer con `.ci/smoke.py` y registrar imagen/resultado del rollback. El rollback de imagen no revierte datos ni esquema: las migraciones se administran por separado.
-
-## Diagnóstico y validación de esta entrega
-
-| Señal | Interpretación / acción |
-|---|---|
-| Pending/stuck y no runners en Settings | Falta infraestructura; crear/asignar runner. Cambiar YAML no crea runners. |
-| Hay runner pero job pending | Comparar tags, estado online, protección de rama, alcance y capacidad. |
-| CI Lint inválido | Revisar YAML, includes y reglas; distinto de falta de runner. |
-| `CI_REGISTRY*` faltante o push/pull falla | Confirmar Container Registry habilitado, permisos/token, DNS/URL y TLS. No usar `-k`. |
-| Fallo de runtimes9/install/restore | Verificar salida HTTPS a Microsoft/NuGet, certificados y espacio; SDK10 solo no ejecuta net9. |
-| Analyzer/code_quality rojo | Revisar log/reporte real; no convertirlo en `allow_failure:true`. |
-| SSH host key rechazada | Verificar cambio de host por canal confiable y actualizar File protegido; nunca `StrictHostKeyChecking=no`. |
-| Smoke401 sin Bearer, HTML, redirects o403 | Revisar proxy/autenticación/TLS; nginx `/healthz`200 no alcanza. |
-
-Verificación de esta integración funcional: **23 pruebas de scripts PASS**, 8.022 s, y sintaxis Bash de los tres scripts PASS. Se usaron los bytes LF del índice Git en un directorio temporal de pruebas y un alias local `python` hacia `python3`, para reproducir el checkout Linux sin cambiar configuración global. La primera ejecución sobre el checkout Windows falló por CRLF y falta de ese alias; no fue un fallo de aplicación. La API, frontend, librerías y SQL coinciden con `7a6a827` salvo el Dockerfile CI conservado. No se ejecutaron builds ni una suite .NET nueva.
-
-Las comprobaciones siguientes son **evidencia histórica del trabajo de CI/CD**, con su revisión y alcance; no se repitieron ni se atribuyen al nuevo código funcional:
-
-Verificaciones locales **sin build**, con evidencia en `.ci-local-results/` (ignorada por Git):
+## Verificaciones de esta entrega
 
 | Verificación | Resultado |
 |---|---|
-| `python -m unittest discover -s .ci/tests -p 'test_*.py' -v` (TDD: RED primero, luego implementación) | **PASS:23 tests**,31.682s. Pruebas funcionales de SSH/SCP/Docker simulados, credenciales stdin/cleanup, fallos y rollback; servidor HTTPS loopback con certificado de fixture y rechazo de TLS inválido. |
-| Misma suite de scripts en el checkout aislado basado en `cb96c2c7`, `python -B -m unittest discover -s .ci/tests -p 'test_*.py' -v` | **PASS:23 tests**,31.832s, después de aclarar cuatro guardas condicionales señaladas por ShellCheck; sin compilar API ni usar SSH/Docker reales. Confirma portabilidad de los archivos CI copiados a la base GitLab, no la compilación ni la suite .NET de esa base. |
-| `shellcheck .ci/package.sh .ci/deploy.sh .ci/deploy-remote.sh`, versión oficial portable0.11.0 con digest verificado | **PASS:exit0**, configuración predeterminada, tres scripts y sin suppressions. Se sustituyeron cuatro expresiones `A && B || fail` por condicionales explícitos equivalentes; evidencia `.ci-local-results/shellcheck-integration-final.txt`. |
-| Suite .NET existente de **FramD**, `dotnet vstest ApiGestion.Tests/bin/Debug/net9.0/ApiGestion.Tests.dll --logger:trx;LogFileName=existing-debug.trx` (ruta de resultados `.ci-local-results`) | PASS: **820 passed /0 failed /173 skipped;993 total**. 162 omitidas por `CACC_TEST_DB`,11 por `CACC_TEST_DB_DESCARTABLE`. Binario previo del **4/11/2026 20:27:29** local, de otra revisión de aplicación: **no valida la API base cb96c2c7 ni su suite actual**, y no representa compilación de cambios nuevos. |
-| `for script in .ci/package.sh .ci/deploy.sh .ci/deploy-remote.sh; do bash -n "$script"; done` | **PASS**: tres scripts, comprobados individualmente. |
-| `docker-compose --env-file .ci-local-results/compose-fixture.env --file .ci/compose.backend.yml config --quiet`, con imagen/puerto/envfile ficticios | **PASS**, Compose5.6.1, sin daemon ni contenedores. Se usó ejecutable oficial directo porque `docker --config` con carpeta vacía no descubrió plugin; lectura de configuraciónDocker usuario advierte acceso denegado, sin leer ni imprimir credenciales. |
-| CI Lint en GitLab19.5.3-ee, includes y simulación push default `dockerizacion` | **PASS**: sintaxis correcta y simulación exitosa de8 jobs (build/test/scripts/calidad/package y3 scanners). Deploy/smoke ausentes con flagfalse y también con flagtrue sin contexto protegido. Borrador efímero con flagtrue + proteccióntrue + URL de ejemplo: **10 jobs**, deploy manual y smoke posterior. No acredita que la rama actual esté protegida. Captura `.ci-local-results/gitlab-ci-lint-protected.png`. Sin guardar/commit ni ejecutar pipeline real. |
-| Override de `DatabaseMigrations__SoloMigrar=true` en envfile ficticio, validado mediante Compose configJSON | **PASS** tras observar RED inicial: la configuración efectiva fija **false**, igual que Enabled. No se abrió SQL ni se ejecutó API. |
-| Build/publish/package reales, baseline analyzers, scanners, pipeline y deploy/smoke remoto | **NO EJECUTADO**. Prohibición de build local y falta de infraestructura/secretos habilitados. |
+| `python -m unittest discover -s .ci/tests -p 'test_*.py'` | **PASS: 16 tests** (12 de los scripts nuevos con TDD, RED → GREEN; 4 de `trx_to_junit.py`). |
+| `sh -n` de `.ci/*.sh` | **PASS**. |
+| Pipeline real **#392** (rama `ci/runner-estudiantes`, commit `8b8aa27`, 18/11/2026) | **PASS**. Runner `Estudiantes` = executor **shell (bash)** en `vm-estudiantes-dev-01`, gitlab-runner 19.5.3, BuildKit disponible. `test_backend`: **993 tests, 820 passed, 0 failed, 173 skipped** (SQL), reporte JUnit publicado; 9 min en frío (descarga de imágenes base y un timeout de NuGet recuperado por reintento). `test_ci_scripts`: **16 tests OK**. |
+| Deploy y smoke en el ambiente compartido | **NO EJECUTADO**: requiere puerto asignado por DevOps, variables protegidas y SQL alcanzable. |
 
-La prueba inicial del harness, antes de imponer verificación de ejecutables fake, intentó resolver un hostname de ejemplo y falló DNS; no autenticó ni desplegó. Las pruebas finales comprueban rutas de fakes antes de ejecutar y usan un dominio reservado `.invalid`. Ningún resultado local sustituye el primer pipeline real.
+## Relación con la Gestión de la Configuración del Software
 
-## Dictamen
+El pipeline es la forma concreta en que el proyecto aplica la Gestión de la Configuración (SCM) en un contexto ágil: el control deja de depender de un comité que revisa cada cambio a mano y pasa a estar **automatizado, integrado al sprint y bajo responsabilidad de todo el equipo**, sin perder trazabilidad ni integridad.
 
-**CÓDIGO FUNCIONAL Y DOCUMENTACIÓN INTEGRADOS.** La aplicación actual y el CI/CD están unidos en el commit `53aaae4`, con historial conservado. El commit de documentación acompaña esa versión y la publicación utiliza `ci.skip`. Para activar la entrega faltan registrar runners, confirmar Container Registry, cargar secretos de despliegue y preparar servidor/proxy. La publicación usa un push normal a `dockerizacion`, sin reescribir su historial; se verifica la revisión remota después del push. El primer pipeline real deberá confirmar compilación, pruebas Linux, baseline de calidad, scanners y despliegue. No se declara un despliegue completado ni un build validado.
+### Conceptos generales aplicados
+
+| Concepto SCM | Cómo se materializa |
+|---|---|
+| **Ítem de configuración** | Código C# (`ApiGestion`, `DaoLibrary`, `EntityLibrary`, `ServiceLibrary`), frontend (`frontend-cacc`), pruebas (`ApiGestion.Tests`, `.ci/tests`), migraciones `database/migrations/V<fecha>_<nn>`, Dockerfiles, `docker-compose.yml`, `.gitlab-ci.yml`, scripts `.ci/*`, `.gitattributes` y esta documentación. Todos versionados en Git. |
+| **Versión** | El SHA del commit identifica unívocamente el estado de todos los ítems; cada pipeline y cada despliegue quedan asociados a ese SHA. |
+| **Variante** | Mismo producto, distintas configuraciones que **coexisten**: ejecución local (`.env.docker`, `127.0.0.1`) y ambiente compartido (variables de GitLab, puerto asignado). Se diferencian solo por configuración, no por código. |
+| **Configuración** | SHA + variables del entorno `desarrollo` en GitLab: la "foto" de lo que corre en un momento dado. |
+| **Repositorio** | Git distribuido: GitHub (desarrollo del equipo) y GitLab del instituto (integración y despliegue). |
+| **Rama / Merge** | Ramas por historia (`feat/HU-xxx`, `fix/HU-xxx`) e integración por MR con pipeline obligatorio. `dockerizacion` es la rama estable y la única que puede desplegar. |
+| **Release** | El despliegue registrado en **Operate → Environments → desarrollo**: qué SHA está corriendo y desde cuándo. |
+
+### Línea base
+
+- **De especificación**: ERS e historias de usuario aprobadas (HU-xxx), y los contratos de esta guía.
+- **Operacional**: un commit de `dockerizacion` cuyo pipeline pasó las pruebas, se desplegó con `deploy_app` y superó `smoke_app`. Es el punto de referencia estable para seguir desarrollando.
+- **Rollback**: volver a desplegar el pipeline de la línea base anterior (ver *Rollback*). No revierte el esquema SQL.
+
+### Actividades de SCM
+
+| Actividad | Implementación |
+|---|---|
+| **Identificación de ítems** | Convenciones: ramas `feat|fix/HU-xxx-descripcion`, migraciones `V<AAAAMMDD>_<nn>` con versión única (el commit `cca4abf` corrigió una versión duplicada), proyecto Compose `<slug>` e imágenes `<slug>-backend:desarrollo`. `.gitattributes` fija LF en scripts para que el ítem sea idéntico en Windows y en el runner Linux. |
+| **Control de cambios** | Todo cambio entra por MR con pipeline; `dockerizacion` protegida; deploy **manual** y serializado por `resource_group`. En ágil, la revisión del MR y la decisión de desplegar cumplen el rol de *orden de cambio* y aprobación del comité. |
+| **Auditoría física** | Automatizada: `sh -n` de scripts, validación de nombres y formatos de variables antes de tocar Docker, `docker compose config --quiet`. Verifica que los ítems estén donde y como el plan define. |
+| **Auditoría funcional** | Pruebas automatizadas con reporte JUnit; 44 archivos de prueba referencian historias `HU-xxx`, lo que permite seguir requerimiento → prueba → commit. El smoke verifica el contrato público (nginx + API con autenticación Bearer). |
+| **Trazabilidad** | HU → rama/MR → commit SHA → pipeline (reporte de tests) → despliegue en el entorno `desarrollo`. Se recorre en ambos sentidos. |
+| **Informe de estado** | Build → Pipelines (estado por SHA), pestaña Tests, Operate → Environments (qué versión corre) y `docker compose ps` en el log del deploy. Responde qué versión implementa un cambio aprobado y qué difiere entre versiones (`git diff <sha1> <sha2>`). |
+
+### Integración continua, entrega continua y estrategias de despliegue
+
+- **Integración continua (CI)**: cada push y MR compila y prueba automáticamente en el runner compartido; los errores se detectan antes de integrar a la rama estable. Los scripts del pipeline se desarrollaron con TDD.
+- **Entrega continua (Continuous Delivery)**, no despliegue continuo: cada commit de `dockerizacion` queda **listo para desplegar**, pero el paso al ambiente lo decide una persona (Product Owner o responsable designado) con el botón `deploy_app`. Es el "componente humano en la toma de decisión" de la entrega continua; la CI es su prerrequisito porque el deploy espera a todas las pruebas. Pasar a despliegue continuo es quitar `when: manual`, como en la referencia de DevOps; se mantuvo manual por tratarse de un ambiente compartido.
+- **Canary deployment**: **no implementado**. Hay una sola instancia por proyecto y no existe enrutamiento por porcentaje de usuarios.
+- **Blue-Green deployment**: **no implementado**. `up -d --build` reemplaza los contenedores con una breve interrupción. Alternativa para un servidor propio: dos proyectos Compose (`<slug>-blue`, `<slug>-green`) en puertos distintos, smoke contra el inactivo y cambio del proxy. *Ventaja*: corte casi nulo y rollback instantáneo. *Costo*: el doble de puertos y recursos (escasos en un host compartido), control del proxy que hoy administra DevOps y migraciones compatibles con ambas versiones.
+
+### Beneficios y limitaciones observadas
+
+- **Beneficios**: menor retrabajo (errores detectados por MR), visibilidad del estado de cada versión, protección contra cambios no revisados en la rama estable, despliegue reproducible desde el SHA y secretos fuera del repositorio.
+- **Limitaciones**: las pruebas SQL no corren en CI; el ambiente es de desarrollo, no productivo; el rollback no cubre la base de datos; no hay análisis de seguridad automatizado (los templates SAST/Secret Detection de GitLab requieren un runner *docker executor* confirmado y se retiraron). El primer pipeline real definirá la primera línea base operacional.
