@@ -14,11 +14,14 @@
 !frontend-cacc/
 !frontend-cacc/public/
 !frontend-cacc/public/cacc-email-header.jpg
-!artifacts/
-!artifacts/publish/
-!artifacts/publish/**
+# CI-only inputs for .ci/tests.Dockerfile; the runtime image never copies them.
+!ApiGestion.Tests/
+!ApiGestion.Tests/**
+!.ci/
+!.ci/**
 **/bin
 **/obj
 **/*.user
 **/appsettings.*.json
 **/.env*
+**/__pycache__

@@ -415,11 +415,11 @@ Mantener secretos fuera de Git y de la documentación, usar cuentas separadas po
 
 ## Estado de CI/CD y límites de esta entrega
 
-GitLab incorpora ahora la aplicación actual y conserva la canalización de backend de `dockerizacion`; su guía es `docs/CI-CD-ApiGestion.md`. Se mantienen las seis variables iniciales y el despliegue deshabilitado. La publicación utiliza `ci.skip` para respetar la prohibición de builds; no acredita una ejecución del pipeline ni un despliegue del sistema.
+DevOps (EncodeLabs) habilitó un ambiente de desarrollo compartido con Docker, Docker Compose y un runner de GitLab con tag `Estudiantes`. La canalización de `dockerizacion` se adaptó a ese ambiente: pruebas dentro de Docker en cada push/MR y despliegue manual con `docker compose -p "$CI_PROJECT_PATH_SLUG" up -d --build` en la rama predeterminada. Su guía es `docs/CI-CD-ApiGestion.md`. El despliegue queda deshabilitado (`CACC_DEPLOY_ENABLED=false`) hasta que DevOps asigne el puerto del proyecto y se carguen las variables protegidas.
 
-En WSL se prepararon Ubuntu, Docker Desktop y GitLab Runner. El servicio de Runner quedó detenido, sin perfiles registrados. La creación de credenciales y el registro de los runners siguen pendientes de confirmación. La propuesta de ejecución DinD rootless también necesita adecuación del servicio de la canalización y validación. No se presenta CI/CD como una ruta de instalación productiva ya operativa.
+El flujo anterior (Container Registry, runners dedicados y despliegue por SSH) se retiró porque no corresponde a la infraestructura provista; puede recuperarse del historial de Git (commit `962bd74`). No se presenta CI/CD como ruta productiva: el ambiente es de desarrollo.
 
-La integración funcional de FramD en GitLab está completada. Quedan pendientes los runners y la disponibilidad de Container Registry, los secretos de despliegue, el servidor/proxy reales y el procedimiento inicial de SuperAdmin productivo. Los manuales describen cómo preparar esas dependencias; no afirman que la infraestructura haya sido desplegada. La redacción se verificó contra fuentes y configuración; no se ejecutó una instalación limpia, compilación, migración SQL ni despliegue para producir este documento.
+La integración funcional de FramD en GitLab está completada. Quedan pendientes la asignación de puerto, las variables protegidas, la base SQL alcanzable desde el ambiente compartido, la primera ejecución real del pipeline y el procedimiento inicial de SuperAdmin productivo. Los manuales describen cómo preparar esas dependencias; no afirman que la infraestructura haya sido desplegada. La redacción se verificó contra fuentes y configuración; no se ejecutó una instalación limpia, compilación, migración SQL ni despliegue para producir este documento.
 
 ## Fuentes y mantenimiento del manual
 

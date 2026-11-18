@@ -27,10 +27,6 @@ USER $APP_UID
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "ApiGestion.dll"]
 
-# CI packages the artifact that passed tests; BuildKit skips the unrelated build stage.
-FROM runtime-base AS ci-runtime
-COPY artifacts/publish/ ./
-
-# Keep the default target used by local Docker/Compose builds.
+# Default (last) target: used by docker-compose.yml locally and by the shared CI runner.
 FROM runtime-base AS runtime
 COPY --from=build /app/publish ./
