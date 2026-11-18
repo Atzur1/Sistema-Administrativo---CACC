@@ -61,6 +61,17 @@ deploy_app:
   script:
     - sh .ci/deploy-compose.sh
 
+# Read-only host report (busy ports, proxy/TLS, optional SQL reachability via CACC_DIAG_SQL_HOST).
+# Manual on any branch; prints port numbers only.
+diagnose_host:
+  stage: verify
+  needs: []
+  rules:
+    - when: manual
+      allow_failure: true
+  script:
+    - sh .ci/diagnose-host.sh
+
 smoke_app:
   extends: .deployable
   stage: verify
