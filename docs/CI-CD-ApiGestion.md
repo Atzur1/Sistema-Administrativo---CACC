@@ -45,6 +45,18 @@ Nunca escribir valores reales en el repositorio ni en esta guía. Las variables 
 
 Las variables del flujo anterior (`CACC_DEPLOY_HOST`, `CACC_DEPLOY_USER`, `CACC_DEPLOY_SSH_KEY`, `CACC_DEPLOY_KNOWN_HOSTS`, `CACC_DEPLOY_ROOT`, `CACC_DEPLOY_ENV_FILE`, `CACC_PUBLIC_URL`, `CACC_*_RUNNER_TAG`, etc.) ya no se usan y pueden eliminarse.
 
+## Diagnóstico del host compartido
+
+El job manual `diagnose_host` (`.ci/diagnose-host.sh`, solo lectura, imprime únicamente números de puerto) se puede ejecutar en cualquier rama. Opcionalmente, al darle Play se puede definir `CACC_DIAG_SQL_HOST` (y `CACC_DIAG_SQL_PORT`) para probar si un SQL Server es alcanzable por TCP desde el host.
+
+Resultado del 18/11/2026 (job 838, `vm-estudiantes-dev-01`, Linux 6.8, Docker 29.9.3, Compose 5.7.0):
+
+- En escucha hacia afuera **solo SSH (22)**; nada en 80/443, **sin proxy ni TLS**. Desde Internet, `176.52.134.40` tampoco responde por 80/443.
+- **Ningún contenedor publica puertos** todavía; el rango 18080..18099 está libre.
+- **Sin SQL Server** en el host (nada en 1433).
+
+Consecuencias: el puerto puede proponerse (por ejemplo `18080`), pero exponerlo hacia afuera depende del firewall que administra DevOps; sin TLS delante la API rechaza las peticiones (403), así que el ambiente necesita un proxy HTTPS de DevOps o una decisión explícita de aceptar HTTP solo para desarrollo; y la base debe estar en otro servidor alcanzable desde la VM.
+
 ## Activación paso a paso
 
 1. Integrar estos cambios en `dockerizacion` mediante MR. El primer pipeline corre solo `test_backend` y `test_ci_scripts` (deploy deshabilitado).
