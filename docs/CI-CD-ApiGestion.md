@@ -65,7 +65,8 @@ Las variables del flujo anterior (`CACC_DEPLOY_HOST`, `CACC_DEPLOY_USER`, `CACC_
 |---|---|
 | `python -m unittest discover -s .ci/tests -p 'test_*.py'` | **PASS: 16 tests** (12 de los scripts nuevos con TDD, RED → GREEN; 4 de `trx_to_junit.py`). |
 | `sh -n` de `.ci/*.sh` | **PASS**. |
-| Build de imágenes, pipeline real, deploy y smoke en el ambiente compartido | **NO EJECUTADO**: la regla del proyecto prohíbe builds locales y el deploy requiere puerto y variables que todavía no existen. El primer pipeline real es la validación pendiente. |
+| Pipeline real **#392** (rama `ci/runner-estudiantes`, commit `8b8aa27`, 18/11/2026) | **PASS**. Runner `Estudiantes` = executor **shell (bash)** en `vm-estudiantes-dev-01`, gitlab-runner 19.5.3, BuildKit disponible. `test_backend`: **993 tests, 820 passed, 0 failed, 173 skipped** (SQL), reporte JUnit publicado; 9 min en frío (descarga de imágenes base y un timeout de NuGet recuperado por reintento). `test_ci_scripts`: **16 tests OK**. |
+| Deploy y smoke en el ambiente compartido | **NO EJECUTADO**: requiere puerto asignado por DevOps, variables protegidas y SQL alcanzable. |
 
 ## Relación con la Gestión de la Configuración del Software
 
