@@ -1,0 +1,5 @@
+# Files executed by Linux runners/servers must keep LF regardless of core.autocrlf.
+*.sh            text eol=lf
+.ci/**          text eol=lf
+.gitlab-ci.yml  text eol=lf
+**/Dockerfile   text eol=lf
