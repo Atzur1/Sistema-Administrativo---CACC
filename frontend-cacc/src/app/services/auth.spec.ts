@@ -63,7 +63,7 @@ describe('AuthService', () => {
 
       expect(service.abrirPortalDeportivo()).toBe(true);
 
-      expect(irA).toHaveBeenCalledWith(`${environment.deportivoUrl}/login#sso=${encodeURIComponent(token)}`);
+      expect(irA).toHaveBeenCalledWith(`${environment.deportivoUrl}/__sso#t=${encodeURIComponent(token)}`);
       expect(irA.mock.calls[0][0]).not.toContain('?');
     });
 
@@ -74,7 +74,7 @@ describe('AuthService', () => {
       service.abrirPortalDeportivo('/admin/registro-personas');
 
       expect(irA).toHaveBeenCalledWith(
-        `${environment.deportivoUrl}/login?returnUrl=${encodeURIComponent('/admin/registro-personas')}#sso=${encodeURIComponent(token)}`,
+        `${environment.deportivoUrl}/__sso#t=${encodeURIComponent(token)}&to=${encodeURIComponent('/admin/registro-personas')}`,
       );
     });
 
@@ -124,7 +124,7 @@ describe('AuthService', () => {
       expect(service.irAlInicio(router)).toBe(true);
 
       expect(irA).toHaveBeenCalledTimes(1);
-      expect(irA.mock.calls[0][0]).toContain(`${environment.deportivoUrl}/login#sso=`);
+      expect(irA.mock.calls[0][0]).toContain(`${environment.deportivoUrl}/__sso#t=`);
       expect(router.navigate).not.toHaveBeenCalled();
     });
 

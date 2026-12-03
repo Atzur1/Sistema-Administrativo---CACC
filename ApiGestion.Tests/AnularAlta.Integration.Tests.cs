@@ -15,6 +15,8 @@ public class AnularAltaIntegrationTests
     {
         var conexion = new SqlConnection(Environment.GetEnvironmentVariable(IntegracionFactAttribute.Variable));
         conexion.Open();
+        // Igual que SqlConnectionFactory: el borrado fisico de un jugador exige que la conexion declare su origen.
+        using (var origen = new SqlCommand("EXEC sys.sp_set_session_context @key=N'origen', @value=N'PortalAdministrativo';", conexion)) origen.ExecuteNonQuery();
         return conexion;
     }
 
