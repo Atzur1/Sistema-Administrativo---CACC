@@ -492,6 +492,7 @@ public class BajaJugadoresIntegracionIntegrationTests : IDisposable
             DELETE FROM JUGADORES_DESCUENTOS WHERE PK_id_jugador_descuento IN (SELECT id FROM @b);
             DELETE FROM JUGADORES_CATEGORIAS WHERE FK_id_jugador IN (SELECT id FROM @j);
             DELETE FROM JUGADORES_PERIODOS WHERE FK_id_jugador IN (SELECT id FROM @j);
+            EXEC sys.sp_set_session_context @key=N'origen', @value=N'PruebasAutomaticas';   -- el borrado fisico de jugadores exige un origen declarado
             DELETE FROM JUGADORES WHERE PK_id_jugador IN (SELECT id FROM @j);
             DELETE FROM PERSONAS WHERE PK_id_persona IN (SELECT id FROM @p);
             DELETE FROM ARANCELES WHERE PK_id_arancel IN (SELECT id FROM @a);

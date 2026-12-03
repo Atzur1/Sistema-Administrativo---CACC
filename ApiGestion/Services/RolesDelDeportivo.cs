@@ -17,6 +17,9 @@ public static class RolesDelDeportivo
     public const string QuienConsulta = SuperAdminAdministrativo + "," + Administrador + "," + DonQr + "," + Coordinador + ","
         + Medico + "," + DirectorTecnico + "," + PreparadorFisico;
 
+    // Quién puede registrar el ingreso de una persona al club (QR o DNI): los administradores, el que escanea y el Director Técnico.
+    public const string QuienRegistraIngresos = SuperAdminAdministrativo + "," + Administrador + "," + DonQr + "," + DirectorTecnico;
+
     // Ven a cualquier jugador. El Director Técnico y el Preparador Físico ven solo a los de sus categorías.
     public static readonly string[] VenATodos = { SuperAdminAdministrativo, Administrador, DonQr, Coordinador, Medico };
 }

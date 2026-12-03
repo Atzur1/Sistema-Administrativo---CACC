@@ -176,6 +176,11 @@ builder.Services.AddScoped<DaoLibrary.IEstadisticasDao>(provider =>
 builder.Services.AddScoped<DaoLibrary.IEstadoDeudaDao>(provider =>
     new DaoLibrary.EstadoDeudaDao(conexionSql));
 
+// Ingreso al club por QR o DNI (contrato v1): esta API decide con la deuda y registra la asistencia
+builder.Services.AddScoped<DaoLibrary.IAsistenciasDao>(provider =>
+    new DaoLibrary.AsistenciasDao(conexionSql));
+builder.Services.AddSingleton<ApiGestion.Services.ICredencialQr, ApiGestion.Services.CredencialQr>();
+
 // Categorías: catálogo para el selector de Deudas y Morosidad (HU-020)
 builder.Services.AddScoped<DaoLibrary.ICategoriasDao>(provider =>
     new DaoLibrary.CategoriasDao(conexionSql));

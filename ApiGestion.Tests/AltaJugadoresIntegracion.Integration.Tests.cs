@@ -683,6 +683,7 @@ public class AltaJugadoresIntegracionIntegrationTests : IDisposable
             DELETE FROM PAGOS WHERE PK_id_pago IN (SELECT id FROM @g);
             DELETE FROM JUGADORES_CATEGORIAS WHERE FK_id_jugador IN (SELECT id FROM @j);
             DELETE FROM JUGADORES_PERIODOS WHERE FK_id_jugador IN (SELECT id FROM @j);
+            EXEC sys.sp_set_session_context @key=N'origen', @value=N'PruebasAutomaticas';   -- el borrado fisico de jugadores exige un origen declarado
             DELETE FROM JUGADORES WHERE PK_id_jugador IN (SELECT id FROM @j);
             DELETE FROM PERSONAS WHERE PK_id_persona IN (SELECT id FROM @p);
             DELETE FROM AUDITORIA_CAMBIOS WHERE
@@ -701,6 +702,7 @@ public class AltaJugadoresIntegracionIntegrationTests : IDisposable
             DELETE FROM PAGOS WHERE PK_id_pago IN (SELECT id FROM @g);
             DELETE FROM JUGADORES_CATEGORIAS WHERE FK_id_jugador IN (SELECT id FROM @j);
             DELETE FROM JUGADORES_PERIODOS WHERE FK_id_jugador IN (SELECT id FROM @j);
+            EXEC sys.sp_set_session_context @key=N'origen', @value=N'PruebasAutomaticas';   -- el borrado fisico de jugadores exige un origen declarado
             DELETE FROM JUGADORES WHERE PK_id_jugador IN (SELECT id FROM @j);
             DELETE FROM PERSONAS WHERE PK_id_persona IN (SELECT id FROM @p);
             DELETE FROM AUDITORIA_CAMBIOS WHERE

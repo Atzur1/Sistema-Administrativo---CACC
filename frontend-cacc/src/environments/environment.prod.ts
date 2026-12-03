@@ -4,6 +4,6 @@
 export const environment = {
   production: true,
   apiUrl: 'https://TU_PROYECTO.up.railway.app/api',
-  // PENDIENTE ANTES DE DESPLEGAR: la URL pública real del Portal Deportivo.
+  // PENDIENTE ANTES DE DESPLEGAR: la URL pública real de la puerta de entrada del Portal Deportivo (el gateway, no la API ni el sitio de ellos).
   deportivoUrl: 'https://TU_PORTAL_DEPORTIVO.example.com',
 };
